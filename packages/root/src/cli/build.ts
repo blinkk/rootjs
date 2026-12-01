@@ -16,6 +16,7 @@ import {collectPods} from '../node/pod-collector.js';
 import {rootPodsVitePlugin} from '../node/pods-vite-plugin.js';
 import {pruneEmptyChunksPlugin} from '../node/vite-plugin-prune-empty-chunks.js';
 import {preactToRootJsxPlugin} from '../node/vite-plugin-root-jsx-virtual.js';
+import {normalizeRollupOptions} from '../node/vite-rollup-options-compat.js';
 import {BuildAssetMap} from '../render/asset-map/build-asset-map.js';
 import {batchAsyncCalls} from '../utils/batch.js';
 import {
@@ -132,7 +133,7 @@ export async function build(rootProjectDir?: string, options?: BuildOptions) {
   }
 
   const rootPlugins = rootConfig.plugins || [];
-  const viteConfig = rootConfig.vite || {};
+  const viteConfig = normalizeRollupOptions(rootConfig.vite || {});
 
   for (const plugin of rootPlugins) {
     if (plugin.hooks?.preBuild) {
