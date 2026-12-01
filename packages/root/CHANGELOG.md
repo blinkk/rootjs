@@ -1,5 +1,11 @@
 # @blinkk/root
 
+## 4.6.2
+
+### Patch Changes
+
+- ae7d12d: fix: apply deprecated `vite.build.rollupOptions` in `root build` by mapping it to `rolldownOptions`
+
 ## 4.6.1
 
 ### Patch Changes

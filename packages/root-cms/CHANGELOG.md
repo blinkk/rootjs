@@ -1,5 +1,13 @@
 # @blinkk/root-cms
 
+## 4.6.2
+
+### Patch Changes
+
+- d63ec26: fix: add a min width to data source table columns so they don't get squeezed when a sheet has many columns
+- Updated dependencies [ae7d12d]
+  - @blinkk/root@4.6.2
+
 ## 4.6.1
 
 ### Patch Changes
