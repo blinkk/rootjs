@@ -426,7 +426,7 @@ DataSourcePage.DataTable = (props: {headers?: string[]; rows?: string[][]}) => {
             {headers.map((header) => (
               <th
                 key={header}
-                className="DataSourcePage__dataTableTh whitespace-nowrap border-b border-border bg-surface-hover px-3 py-2 text-left font-medium text-muted"
+                className="DataSourcePage__dataTableTh min-w-40 whitespace-nowrap border-b border-border bg-surface-hover px-3 py-2 text-left font-medium text-muted"
               >
                 {header}
               </th>
@@ -442,7 +442,7 @@ DataSourcePage.DataTable = (props: {headers?: string[]; rows?: string[][]}) => {
               {row.map((cell, i) => (
                 <td
                   key={i}
-                  className="DataSourcePage__dataTableCell max-w-100 truncate border-b border-surface-active px-3 py-2"
+                  className="DataSourcePage__dataTableCell min-w-40 max-w-100 truncate border-b border-surface-active px-3 py-2"
                   title={cell}
                 >
                   {cell}
