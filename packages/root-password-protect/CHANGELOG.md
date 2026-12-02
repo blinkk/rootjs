@@ -1,5 +1,7 @@
 # @blinkk/root-password-protect
 
+> **Archived:** Releases after `4.6.2` are documented in the root [CHANGELOG.md](../../CHANGELOG.md).
+
 ## 4.6.2
 
 ### Patch Changes

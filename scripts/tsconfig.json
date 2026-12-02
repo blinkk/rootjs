@@ -11,5 +11,5 @@
     "types": ["node"],
     "verbatimModuleSyntax": true
   },
-  "include": ["*.ts"]
+  "include": ["**/*.ts"]
 }

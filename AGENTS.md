@@ -4,7 +4,7 @@
 - `packages/root-cms` (**@blinkk/root-cms**) — the CMS integration. Most changes
   land here, and mostly in `ui/`.
 - Also in `packages/`: `create-root` (scaffolding CLI), `root-password-protect`,
-  `eslint-config-root`.
+  and `eslint-config-root` (deprecated, internal-only, not published).
 - `docs/` — powers `rootjs.dev`. It's a real Root.js project (`@private/docs`)
   and the local playground for testing framework/CMS changes.
   Its product screenshots are rendered from code; see
@@ -156,8 +156,8 @@ and field builders) come from `packages/root-cms/core/schema.ts`.
 
 ### Version Control & Contributions
 
-- **Commit Messages**: Follow the conventional commit format. Use `feat` for new features, `fix` for bug fixes, `ci` for github actions workflows, `chore` for general cleanups / style tweaks / etc. Avoid other prefixes and don't include the package name (bad: `feat(root-cms): lorem ipsum`, good: `feat: lorem ipsum`).
-- **Changesets**: Run `pnpm changeset` when a change is worth mentioning in the changelog. Skip minor bug fixes and style changes. Use "patch" versioning only, and a single-line message matching the first line of the commit message.
+- **Commit Messages**: Write clear, concise lowercase git summaries in the imperative mood (e.g. `add dark theme to CMS`, `fix contributor Firestore security rules`). Do not use conventional commit prefixes (`feat:`, `fix:`, `chore:`, etc.). Keep the first line in sync with the PR title and `.changes/` entry.
+- **Changelog Entries**: Add a file under `.changes/` (via `pnpm change` or by creating `.changes/<short-slug>.md` directly) when a change is worth mentioning in `CHANGELOG.md`. Skip trivial cleanups, style tweaks, and docs-only changes. Use a single-line lowercase summary matching the first line of the commit message and PR title (with optional `packages: [root, root-cms]` frontmatter). Releases default to `patch`; only set `bump: minor` or `bump: major` when requested or warranted. See `RELEASING.md` for details.
 - **Linting**: Run `pnpm lint` and ensure it passes.
 
 ### Code Conventions

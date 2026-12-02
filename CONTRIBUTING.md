@@ -13,18 +13,25 @@ To get started:
 
 ## Pull Request Guidelines
 
-- PR title must follow the [commit message convention](./.github/commit-convention.md).
-- Any change that should have a changelog entry should have a `changeset` (see "Creating a Changeset" section)
+- Write a clear, concise lowercase PR title and commit summary in the imperative mood (e.g. `add dark theme to CMS`, `fix dev server 404 handling`). No conventional commit prefixes (`feat:`, `fix:`, etc.). Keep the first line of the commit message, PR title, and `.changes/` summary in sync.
+- Any user-facing change that should appear in `CHANGELOG.md` should include a changelog entry in `.changes/` (see "Adding a Changelog Entry" below).
 
-## Creating a Changeset
+## Adding a Changelog Entry
 
-1. Run `pnpm changeset`
-1. Select the package(s) that should include a short message explaining your change using spacebar
-1. Select whether the version bump should be Major (breaking changes), Minor (new feature), or Patch (bug fixes)
-1. Add the newly created changeset file along with your commit
+1. Run `pnpm change` and follow the prompts (or pass flags directly: `pnpm change -- "add dark theme to CMS" --packages root-cms`).
+1. Or create `.changes/<short-slug>.md` directly:
+
+   ```markdown
+   ---
+   packages: [root-cms]
+   ---
+
+   add dark theme to CMS
+   ```
+
+   Frontmatter is optional. By default, releases perform a `patch` bump. Add `bump: minor` or `bump: major` to the frontmatter if the change requires a minor or major release.
+1. Commit the new `.changes/<short-slug>.md` file with your PR.
 
 ## Releases and Branching
 
-See [RELEASING.md](./RELEASING.md) for the branching strategy used across
-major versions, including how patch releases are maintained on prior majors
-and how pre-releases of the next major are published under npm dist-tags.
+See [RELEASING.md](./RELEASING.md) for how releases, changelog compilation, minor/major bumps, alpha/beta prereleases, and maintenance branches work.
