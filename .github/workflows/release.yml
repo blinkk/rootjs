@@ -4,8 +4,7 @@ on:
   push:
     branches:
       - main
-  # Manually publishes a prerelease (e.g. `4.0.0-alpha.4`) from main. See the
-  # `prerelease` job below.
+  # Manually publishes a prerelease (e.g. `5.0.0-alpha.4`) from main.
   workflow_dispatch:
     inputs:
       preid:
@@ -28,18 +27,134 @@ permissions:
   # Allow OIDC tokens to be written for publishing to npm.
   # https://docs.npmjs.com/trusted-publishers#step-2-configure-your-cicd-workflow
   id-token: write
-  # Required by changesets to submit PRs.
+  # Required to push release branches, tags, and create GitHub Releases/PRs.
   contents: write
   pull-requests: write
 
+# Serialize release runs per branch to avoid race conditions when updating the
+# Release PR or computing sequential prerelease versions.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  release:
-    name: Release
+  # Inspects the repo state on push to decide whether to open/update a Release
+  # PR (`version`), publish a merged release (`publish`), auto-publish a
+  # prerelease (`prerelease`), or do nothing (`noop` / `prerelease-skip`).
+  detect:
+    name: Detect Release Mode
     if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.detect.outputs.mode }}
+      version: ${{ steps.detect.outputs.version }}
+      preid: ${{ steps.detect.outputs.preid }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Detect release mode
+        id: detect
+        run: |
+          node scripts/release/detect.ts \
+            --before "${{ github.event.before }}" \
+            --after "${{ github.sha }}"
+
+  # Opens or updates the Release PR when pending `.changes/*.md` entries exist
+  # (or `.changes/release.json` sets an explicit target `version`).
+  version:
+    name: Update Release PR
+    needs: detect
+    if: needs.detect.outputs.mode == 'version'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Setup PNPM
+        uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - name: Get pnpm store directory
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - uses: actions/cache@v4
+        name: Setup pnpm cache
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Prepare release version and changelog
+        id: version
+        run: node scripts/release/version.ts --notes-out /tmp/release-pr-body.md
+
+      - name: Sync lockfile
+        if: steps.version.outputs.changed == 'true'
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Create or update Release PR
+        if: steps.version.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          BASE_BRANCH: ${{ github.ref_name }}
+        run: |
+          RELEASE_BRANCH="release/${BASE_BRANCH}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$RELEASE_BRANCH"
+          git add -A
+          git commit -m "release v${VERSION}"
+          git push --force origin "$RELEASE_BRANCH"
+
+          PR_NUMBER=$(gh pr list \
+            --base "$BASE_BRANCH" \
+            --head "$RELEASE_BRANCH" \
+            --state open \
+            --json number \
+            --jq '.[0].number')
+
+          if [ -n "$PR_NUMBER" ]; then
+            gh pr edit "$PR_NUMBER" \
+              --title "release v${VERSION}" \
+              --body-file /tmp/release-pr-body.md
+          else
+            gh pr create \
+              --base "$BASE_BRANCH" \
+              --head "$RELEASE_BRANCH" \
+              --title "release v${VERSION}" \
+              --body-file /tmp/release-pr-body.md
+          fi
+
+  # Runs tests, builds, publishes all synced packages to npm, pushes a git tag,
+  # and creates a GitHub Release when a Release PR is merged.
+  publish:
+    name: Publish Release
+    needs: detect
+    if: needs.detect.outputs.mode == 'publish'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -59,13 +174,8 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Install dependencies
-        run: pnpm install
-
       - name: Get pnpm store directory
-        shell: bash
-        run: |
-          echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
 
       - uses: actions/cache@v4
         name: Setup pnpm cache
@@ -75,45 +185,60 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pnpm-store-
 
+      - name: Install dependencies
+        run: pnpm install
+
       - name: Install playwright deps
         working-directory: ./packages/root-cms
         run: pnpm exec playwright install chromium
 
       - name: Unit tests
-        run: pnpm test
+        run: |
+          pnpm test:release
+          pnpm test
 
-      # Main branch: create release PR or publish.
-      - name: Create Release Pull Request or Publish
-        if: github.ref == 'refs/heads/main'
-        id: changesets
-        uses: changesets/action@v1
-        with:
-          version: pnpm run version
-          publish: pnpm run release:ci
-          commit: 'ci: release'
-          title: 'ci: release'
+      - name: Build
+        run: pnpm run build
+
+      - name: Publish to npm
+        id: publish
+        run: node scripts/release/publish.ts --extract-notes /tmp/release-notes.md
         env:
-          # Needs access to push to main
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Use OIDC for npm authentication instead of NPM_TOKEN
+          # Use OIDC for npm authentication instead of NPM_TOKEN.
           NPM_TOKEN: ''
 
-  # Publishes a prerelease of the packages in the changesets "fixed" group.
-  # The version is computed by `scripts/prerelease.ts` from what's already on
-  # npm, e.g. if `4.0.0-alpha.3` is the latest published alpha, this publishes
-  # `4.0.0-alpha.4`. The version bump is committed on a detached HEAD and pushed
-  # only as a git tag (e.g. `v4.0.0-alpha.4`); main is left unchanged.
+      - name: Tag and create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.publish.outputs.version }}
+        run: |
+          TAG="v${VERSION}"
+          if ! git rev-parse "refs/tags/${TAG}" >/dev/null 2>&1; then
+            git tag "$TAG"
+            git push origin "$TAG"
+          fi
+
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            if [ -s /tmp/release-notes.md ]; then
+              gh release create "$TAG" --title "$TAG" --notes-file /tmp/release-notes.md
+            else
+              gh release create "$TAG" --title "$TAG" --generate-notes
+            fi
+          fi
+
+  # Publishes a prerelease (e.g. `5.0.0-alpha.4`) of the synced packages.
+  # Triggered automatically when package versions on main carry a prerelease
+  # suffix (e.g. `5.0.0-alpha.0`) and a push modifies a core package, or
+  # manually via workflow_dispatch. The version bump is committed on a detached
+  # HEAD and pushed only as a git tag; main is left unchanged.
   prerelease:
     name: Prerelease
-    if: github.event_name == 'workflow_dispatch'
+    needs: detect
+    if: always() && (github.event_name == 'workflow_dispatch' || needs.detect.outputs.mode == 'prerelease')
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Prevent two runs from computing (and trying to publish) the same version.
-    concurrency:
-      group: prerelease
-      cancel-in-progress: false
     env:
-      PREID: ${{ inputs.preid }}
+      PREID: ${{ inputs.preid || needs.detect.outputs.preid }}
     steps:
       - name: Require main
         if: github.ref != 'refs/heads/main'
@@ -122,6 +247,8 @@ jobs:
           exit 1
 
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -141,13 +268,8 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Install dependencies
-        run: pnpm install
-
       - name: Get pnpm store directory
-        shell: bash
-        run: |
-          echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
 
       - uses: actions/cache@v4
         name: Setup pnpm cache
@@ -157,26 +279,29 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pnpm-store-
 
+      - name: Install dependencies
+        run: pnpm install
+
       - name: Install playwright deps
         working-directory: ./packages/root-cms
         run: pnpm exec playwright install chromium
 
       - name: Unit tests
-        run: pnpm test
+        run: |
+          pnpm test:release
+          pnpm test
 
       - name: Set prerelease version
         id: version
-        run: node scripts/prerelease.ts "$PREID"
+        run: node scripts/release/prerelease.ts "$PREID"
 
       - name: Build
         run: pnpm run build
 
-      - name: Publish
-        run: |
-          pnpm -r ${{ steps.version.outputs.filters }} publish \
-            --tag "$PREID" --access public --no-git-checks
+      - name: Publish prerelease to npm
+        run: node scripts/release/publish.ts --tag "${{ steps.version.outputs.preid }}"
         env:
-          # Use OIDC for npm authentication instead of NPM_TOKEN
+          # Use OIDC for npm authentication instead of NPM_TOKEN.
           NPM_TOKEN: ''
 
       - name: Push git tag
@@ -185,6 +310,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "chore: release v$VERSION"
-          git tag "v$VERSION"
-          git push origin "v$VERSION"
+          git checkout --detach
+          git commit -am "release v${VERSION}"
+          git tag "v${VERSION}"
+          git push origin "v${VERSION}"

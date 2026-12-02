@@ -14,10 +14,10 @@
 
 ## Packages
 
-| Package                               | Version (click for changelogs)                                                                                     |
-| ------------------------------------- | :----------------------------------------------------------------------------------------------------------------- |
-| [@blinkk/root](packages/root)         | [![root version](https://img.shields.io/npm/v/@blinkk/root.svg?label=%20)](packages/root/CHANGELOG.md)             |
-| [@blinkk/root-cms](packages/root-cms) | [![root-cms version](https://img.shields.io/npm/v/@blinkk/root-cms.svg?label=%20)](packages/root-cms/CHANGELOG.md) |
+| Package                               | Version (click for changelog)                                                                         |
+| ------------------------------------- | :---------------------------------------------------------------------------------------------------- |
+| [@blinkk/root](packages/root)         | [![root version](https://img.shields.io/npm/v/@blinkk/root.svg?label=%20)](CHANGELOG.md)             |
+| [@blinkk/root-cms](packages/root-cms) | [![root-cms version](https://img.shields.io/npm/v/@blinkk/root-cms.svg?label=%20)](CHANGELOG.md)     |
 
 ## Contribution
 

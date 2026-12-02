@@ -228,7 +228,7 @@ Layout.Version = () => {
   const version = (
     <a
       className="Layout__top__version ml-1.5 hidden shrink-0 rounded-full bg-chip px-2 font-mono text-xs font-bold text-fg no-underline hover:bg-surface-active sm:inline-block"
-      href="https://github.com/blinkk/rootjs/blob/main/packages/root-cms/CHANGELOG.md"
+      href="https://github.com/blinkk/rootjs/blob/main/CHANGELOG.md"
       target="_blank"
       rel="noreferrer noopener"
     >

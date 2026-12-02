@@ -1,0 +1,9 @@
+{
+  "packages": [
+    "@blinkk/root",
+    "@blinkk/create-root",
+    "@blinkk/root-cms",
+    "@blinkk/root-password-protect"
+  ],
+  "bump": "patch"
+}

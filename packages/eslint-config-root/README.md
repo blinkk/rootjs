@@ -1,4 +1,8 @@
-# ESLint config for Root.js projects
+# ESLint config for Root.js projects (Deprecated)
+
+> **Deprecated:** `@blinkk/eslint-config-root` is deprecated and is no longer
+> published to npm. This package is retained only for internal linting within
+> the Root.js repository. External projects should configure ESLint directly.
 
 A shareable [flat config](https://eslint.org/docs/latest/use/configure/configuration-files)
 for Root.js projects. Requires ESLint 10+.

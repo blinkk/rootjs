@@ -119,6 +119,6 @@ Release IDs use the `autoSlug` format `{date:YYYYMMDD}-{adjective}-{noun}`, e.g.
 `20261021-wise-tiger`. Pick the words from `ADJECTIVES` and `NOUNS` in
 `packages/root-cms/shared/auto-slug-words.ts`.
 
-## Changesets
+## Changelog
 
-Docs-only changes don't need a changeset.
+Docs-only changes don't need a `.changes/` entry.
