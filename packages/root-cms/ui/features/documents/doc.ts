@@ -463,16 +463,26 @@ export async function cmsScheduleDoc(
     if (testPublishingLockedAt(data as CMSDoc, millis)) {
       throw new Error(`publishing is locked for doc: ${docId}`);
     }
-    const sys = data.sys ?? {};
-    sys.modifiedAt = serverTimestamp();
-    sys.modifiedBy = window.firebase.user.email;
-    sys.scheduledAt = Timestamp.fromMillis(millis);
-    sys.scheduledBy = window.firebase.user.email;
+    const scheduledAt = Timestamp.fromMillis(millis);
+    const scheduledBy = window.firebase.user.email;
 
-    // Update the "sys" metadata in the draft doc.
-    transaction.update(draftDocRef, {sys});
-    // Copy the "draft" data to "scheduled" data.
-    const scheduledData: any = {...data, sys};
+    // Update the scheduling metadata in the draft doc.
+    transaction.update(draftDocRef, {
+      'sys.scheduledAt': scheduledAt,
+      'sys.scheduledBy': scheduledBy,
+    });
+    // Store scheduling metadata (without snapshotting the draft fields) so the
+    // cron job can discover due docs via a `Scheduled` collectionGroup query
+    // and publish the current draft directly.
+    const scheduledData: Record<string, any> = {
+      id: docId,
+      collection: collectionId,
+      slug,
+      sys: {
+        scheduledAt,
+        scheduledBy,
+      },
+    };
     if (options?.publishMessage) {
       scheduledData.scheduledPublishMessage = options.publishMessage;
     }
@@ -604,8 +614,8 @@ export async function cmsRevertDraft(docId: string) {
     }
     const data = publishedDoc.data();
     // The published doc has no "scheduled" values, so overwriting the draft
-    // clears them. Delete the "scheduled" doc too, otherwise the discarded
-    // edits would still be published at the scheduled time.
+    // clears them. Delete the "scheduled" doc too, otherwise the scheduled
+    // publish would still run at the scheduled time.
     transaction.set(draftDocRef, data);
     transaction.delete(scheduledDocRef);
   });
@@ -636,10 +646,8 @@ export async function cmsUnscheduleDoc(docId: string) {
     slug
   );
   const batch = writeBatch(db);
-  // Update the "sys" metadata in the draft doc.
+  // Remove the scheduling metadata from the draft doc.
   batch.update(draftDocRef, {
-    'sys.modifiedAt': serverTimestamp(),
-    'sys.modifiedBy': window.firebase.user.email,
     'sys.scheduledAt': deleteField(),
     'sys.scheduledBy': deleteField(),
   });

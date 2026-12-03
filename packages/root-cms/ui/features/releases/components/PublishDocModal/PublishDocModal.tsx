@@ -51,11 +51,13 @@ import {
   type ResolvedPublishCheck,
 } from '../../publish-checks.js';
 import {type Release, generateReleaseId} from '../../release.js';
+import {useScheduleConflicts} from '../../schedule-conflicts.js';
 import {
   usePublishChecks,
   type PublishChecksDecision,
 } from '../../usePublishChecks.js';
 import {useAddToRelease} from '../AddToReleaseModal/AddToReleaseModal.js';
+import {ScheduleConflictWarning} from '../ScheduleConflictWarning/ScheduleConflictWarning.js';
 import {ModalTitle, PUBLISH_DOC_MODAL_ID} from './usePublishDocModal.js';
 
 export type PublishType = 'now' | 'scheduled' | 'release';
@@ -97,6 +99,32 @@ export function PublishDocModal(
   const releaseDocIds = includeRefDocs
     ? [props.docId, ...refDocs.docIds]
     : [props.docId];
+  const selectedRelease =
+    isRelease && releaseChoice && releaseChoice !== NEW_RELEASE
+      ? releaseActions.releases.find((r) => r.id === releaseChoice)
+      : undefined;
+  const isSelectedReleaseScheduled = Boolean(selectedRelease?.scheduledAt);
+
+  const [acknowledgeDocConflicts, setAcknowledgeDocConflicts] = useState(false);
+  const [acknowledgeReleaseConflicts, setAcknowledgeReleaseConflicts] =
+    useState(false);
+  const docScheduleConflicts = useScheduleConflicts({
+    docIds: [props.docId],
+    enabled: publishType === 'scheduled',
+  });
+  const releaseScheduleConflicts = useScheduleConflicts({
+    docIds: releaseDocIds,
+    excludeReleaseId: selectedRelease?.id,
+    enabled: isSelectedReleaseScheduled,
+  });
+
+  useEffect(() => {
+    setAcknowledgeDocConflicts(false);
+  }, [docScheduleConflicts.conflicts]);
+
+  useEffect(() => {
+    setAcknowledgeReleaseConflicts(false);
+  }, [releaseScheduleConflicts.conflicts, releaseChoice]);
 
   const {canPublish, loading: rolesLoading} = useCurrentUserPermissions();
 
@@ -262,6 +290,9 @@ export function PublishDocModal(
    * asks the user to confirm.
    */
   async function onSubmit() {
+    if (disabled) {
+      return;
+    }
     if (isRelease) {
       await submitRelease();
       return;
@@ -320,6 +351,15 @@ export function PublishDocModal(
                 : 'Failed required checks will be bypassed.'}
             </Text>
           )}
+          {publishType === 'scheduled' &&
+            docScheduleConflicts.conflicts.length > 0 && (
+              <Text
+                size="body-sm"
+                className="PublishDocModal__confirmText mt-2 text-pretty text-warning"
+              >
+                This doc already has another scheduled publish.
+              </Text>
+            )}
         </>
       ),
       labels: {confirm: buttonLabel, cancel: 'Cancel'},
@@ -338,15 +378,26 @@ export function PublishDocModal(
   }
 
   let disabled = false;
-  if (publishType === 'scheduled' && !scheduledDate) {
-    disabled = true;
+  if (publishType === 'scheduled') {
+    if (
+      !scheduledDate ||
+      docScheduleConflicts.loading ||
+      (docScheduleConflicts.conflicts.length > 0 && !acknowledgeDocConflicts)
+    ) {
+      disabled = true;
+    }
   }
   if (rolesLoading || !canPublish) {
     disabled = true;
   }
   if (isRelease) {
     disabled =
-      !releaseChoice || (releaseChoice === NEW_RELEASE && !newReleaseId.trim());
+      !releaseChoice ||
+      (releaseChoice === NEW_RELEASE && !newReleaseId.trim()) ||
+      (isSelectedReleaseScheduled &&
+        (releaseScheduleConflicts.loading ||
+          (releaseScheduleConflicts.conflicts.length > 0 &&
+            !acknowledgeReleaseConflicts)));
   }
 
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -401,37 +452,58 @@ export function PublishDocModal(
         </div>
 
         {publishType === 'scheduled' && (
-          <PublishField label="Publish at" help={`Timezone: ${timezone}.`}>
-            <TextInput
-              ref={dateTimeRef}
-              className="PublishDocModal__input"
-              type="datetime-local"
-              value={scheduledDate}
-              min={getLocalISOString()}
-              aria-label="Publish at"
-              onChange={(e: Event) => {
-                const target = e.target as HTMLInputElement;
-                setScheduledDate(target.value);
-              }}
+          <>
+            <PublishField label="Publish at" help={`Timezone: ${timezone}.`}>
+              <TextInput
+                ref={dateTimeRef}
+                className="PublishDocModal__input"
+                type="datetime-local"
+                value={scheduledDate}
+                min={getLocalISOString()}
+                aria-label="Publish at"
+                onChange={(e: Event) => {
+                  const target = e.target as HTMLInputElement;
+                  setScheduledDate(target.value);
+                }}
+              />
+            </PublishField>
+            <ScheduleConflictWarning
+              className="PublishDocModal__conflictWarning"
+              target="doc"
+              conflicts={docScheduleConflicts.conflicts}
+              acknowledged={acknowledgeDocConflicts}
+              onAcknowledgedChange={setAcknowledgeDocConflicts}
             />
-          </PublishField>
+          </>
         )}
 
         {isRelease && (
-          <ReleaseFields
-            releases={releaseActions.releases}
-            loading={releaseActions.loading || !releaseActions.loaded}
-            choice={releaseChoice}
-            onChoiceChange={setReleaseChoice}
-            newReleaseId={newReleaseId}
-            onNewReleaseIdChange={setNewReleaseId}
-            newReleaseDescription={newReleaseDescription}
-            onNewReleaseDescriptionChange={setNewReleaseDescription}
-            docIds={releaseDocIds}
-            refDocIds={refDocs.docIds}
-            includeRefDocs={includeRefDocs}
-            onIncludeRefDocsChange={setIncludeRefDocs}
-          />
+          <>
+            <ReleaseFields
+              releases={releaseActions.releases}
+              loading={releaseActions.loading || !releaseActions.loaded}
+              choice={releaseChoice}
+              onChoiceChange={setReleaseChoice}
+              newReleaseId={newReleaseId}
+              onNewReleaseIdChange={setNewReleaseId}
+              newReleaseDescription={newReleaseDescription}
+              onNewReleaseDescriptionChange={setNewReleaseDescription}
+              docIds={releaseDocIds}
+              refDocIds={refDocs.docIds}
+              includeRefDocs={includeRefDocs}
+              onIncludeRefDocsChange={setIncludeRefDocs}
+            />
+            {isSelectedReleaseScheduled && (
+              <ScheduleConflictWarning
+                className="PublishDocModal__conflictWarning"
+                target="add-to-release"
+                targetReleaseId={selectedRelease?.id}
+                conflicts={releaseScheduleConflicts.conflicts}
+                acknowledged={acknowledgeReleaseConflicts}
+                onAcknowledgedChange={setAcknowledgeReleaseConflicts}
+              />
+            )}
+          </>
         )}
 
         {!isRelease && (

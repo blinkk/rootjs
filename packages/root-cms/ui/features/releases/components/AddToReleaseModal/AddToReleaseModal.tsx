@@ -20,6 +20,8 @@ import {
   listReleases,
   updateRelease,
 } from '../../release.js';
+import {useScheduleConflicts} from '../../schedule-conflicts.js';
+import {ScheduleConflictWarning} from '../ScheduleConflictWarning/ScheduleConflictWarning.js';
 import {ADD_TO_RELEASE_MODAL_ID} from './useAddToReleaseModal.js';
 
 type Mode = 'new' | 'existing' | '';
@@ -180,8 +182,27 @@ export function AddToReleaseModal(
   const [newReleaseDescription, setNewReleaseDescription] = useState('');
   const {releases, loading, submitting, createRelease, addToRelease} =
     useAddToRelease();
+  const [acknowledgeConflicts, setAcknowledgeConflicts] = useState(false);
+
+  const selectedRelease =
+    mode === 'existing' && selectedReleaseId
+      ? releases.find((r) => r.id === selectedReleaseId)
+      : undefined;
+  const isSelectedReleaseScheduled = Boolean(selectedRelease?.scheduledAt);
+  const scheduleConflicts = useScheduleConflicts({
+    docIds: props.docIds,
+    excludeReleaseId: selectedRelease?.id,
+    enabled: isSelectedReleaseScheduled,
+  });
+
+  useEffect(() => {
+    setAcknowledgeConflicts(false);
+  }, [scheduleConflicts.conflicts, selectedReleaseId]);
 
   async function onSubmit() {
+    if (disabled) {
+      return;
+    }
     let success = false;
     if (mode === 'new') {
       success = await createRelease(
@@ -201,7 +222,10 @@ export function AddToReleaseModal(
   if (mode === 'new' && newReleaseId) {
     disabled = false;
   } else if (mode === 'existing' && selectedReleaseId) {
-    disabled = false;
+    disabled =
+      isSelectedReleaseScheduled &&
+      (scheduleConflicts.loading ||
+        (scheduleConflicts.conflicts.length > 0 && !acknowledgeConflicts));
   }
 
   return (
@@ -318,12 +342,23 @@ export function AddToReleaseModal(
         </div>
       )}
 
+      {isSelectedReleaseScheduled && (
+        <ScheduleConflictWarning
+          className="AddToReleaseModal__conflictWarning mt-3"
+          target="add-to-release"
+          targetReleaseId={selectedRelease?.id}
+          conflicts={scheduleConflicts.conflicts}
+          acknowledged={acknowledgeConflicts}
+          onAcknowledgedChange={setAcknowledgeConflicts}
+        />
+      )}
+
       <div className="AddToReleaseModal__buttons mt-5 flex justify-end gap-3">
         <Button onClick={() => context.closeModal(id)}>Cancel</Button>
         <Button
           variant="primary"
           disabled={disabled}
-          loading={submitting}
+          loading={submitting || scheduleConflicts.loading}
           onClick={onSubmit}
         >
           {mode === 'new' ? 'Create release' : 'Add to release'}

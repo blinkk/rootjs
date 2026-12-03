@@ -33,20 +33,38 @@ function createTestClient(db: Firestore, projectId: string): RootCMSClient {
 }
 
 /**
- * Seeds a draft doc and a matching `Scheduled` snapshot, mirroring what
+ * Seeds a draft doc and a matching `Scheduled` record, mirroring what
  * `cmsScheduleDoc()` writes in the CMS UI.
  */
 async function seedScheduledDoc(
   db: Firestore,
   projectId: string,
   slug: string,
-  options?: {scheduledAt?: Timestamp; draftSys?: Record<string, any>}
+  options?: {
+    scheduledAt?: Timestamp;
+    draftSys?: Record<string, any>;
+    draftFields?: Record<string, any>;
+    scheduledFields?: Record<string, any>;
+  }
 ) {
   const collectionPath = `Projects/${projectId}/Collections/pages`;
   const modifiedAt = Timestamp.fromMillis(Date.now() - 60000);
   const scheduledAt =
     options?.scheduledAt ?? Timestamp.fromMillis(Date.now() - 1000);
-  const data = {
+  const scheduledDoc: Record<string, any> = {
+    id: `pages/${slug}`,
+    collection: 'pages',
+    slug,
+    sys: {
+      scheduledAt,
+      scheduledBy: 'scheduler@example.com',
+    },
+  };
+  if (options?.scheduledFields) {
+    scheduledDoc.fields = options.scheduledFields;
+  }
+  await db.doc(`${collectionPath}/Scheduled/${slug}`).set(scheduledDoc);
+  await db.doc(`${collectionPath}/Drafts/${slug}`).set({
     id: `pages/${slug}`,
     collection: 'pages',
     slug,
@@ -57,13 +75,9 @@ async function seedScheduledDoc(
       modifiedBy: 'seed@example.com',
       scheduledAt,
       scheduledBy: 'scheduler@example.com',
+      ...options?.draftSys,
     },
-    fields: {title: 'scheduled title'},
-  };
-  await db.doc(`${collectionPath}/Scheduled/${slug}`).set(data);
-  await db.doc(`${collectionPath}/Drafts/${slug}`).set({
-    ...data,
-    sys: {...data.sys, ...options?.draftSys},
+    fields: options?.draftFields ?? {title: 'draft title'},
   });
 }
 
@@ -99,14 +113,20 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
       expect(scheduled.exists).toBe(false);
     });
 
-    it('publishScheduledDocs() keeps newer draft edits unpublished', async () => {
-      const projectId = 'scheduled-newer-edits-test';
+    it('publishScheduledDocs() publishes the current draft directly', async () => {
+      const projectId = 'scheduled-current-draft-test';
       const client = createTestClient(db, projectId);
-      // The draft was edited after the doc was scheduled.
+      // The draft was edited after the doc was scheduled, and even if a legacy
+      // Scheduled doc still has an older fields snapshot, the current draft is
+      // published instead.
       await seedScheduledDoc(db, projectId, 'edited', {
         draftSys: {modifiedAt: Timestamp.fromMillis(Date.now() - 30000)},
+        draftFields: {title: 'updated draft title'},
+        scheduledFields: {title: 'stale snapshot title'},
       });
-      await seedScheduledDoc(db, projectId, 'unedited');
+      await seedScheduledDoc(db, projectId, 'unedited', {
+        draftFields: {title: 'unedited title'},
+      });
 
       const published = await client.publishScheduledDocs();
       expect(published.map((doc) => doc.id).sort()).toEqual([
@@ -115,21 +135,66 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
       ]);
 
       const collectionPath = `Projects/${projectId}/Collections/pages`;
-      const edited = (
+      const editedPublished = (
+        await db.doc(`${collectionPath}/Published/edited`).get()
+      ).data()!;
+      expect(editedPublished.fields).toEqual({title: 'updated draft title'});
+      expect(editedPublished.sys.scheduledAt).toBeUndefined();
+      expect(editedPublished.sys.scheduledBy).toBeUndefined();
+      expect(editedPublished.sys.publishedBy).toBe('scheduler@example.com');
+
+      const editedDraft = (
         await db.doc(`${collectionPath}/Drafts/edited`).get()
       ).data()!;
-      expect(edited.sys.scheduledAt).toBeUndefined();
-      expect(edited.sys.modifiedAt.toMillis()).toBeGreaterThan(
-        edited.sys.publishedAt.toMillis()
+      expect(editedDraft.sys.scheduledAt).toBeUndefined();
+      expect(editedDraft.sys.publishedAt.toMillis()).toBeGreaterThan(
+        editedDraft.sys.modifiedAt.toMillis()
       );
 
-      const unedited = (
+      const uneditedPublished = (
+        await db.doc(`${collectionPath}/Published/unedited`).get()
+      ).data()!;
+      expect(uneditedPublished.fields).toEqual({title: 'unedited title'});
+
+      const uneditedDraft = (
         await db.doc(`${collectionPath}/Drafts/unedited`).get()
       ).data()!;
-      expect(unedited.sys.scheduledAt).toBeUndefined();
-      expect(unedited.sys.publishedAt.toMillis()).toBeGreaterThan(
-        unedited.sys.modifiedAt.toMillis()
+      expect(uneditedDraft.sys.scheduledAt).toBeUndefined();
+      expect(uneditedDraft.sys.publishedAt.toMillis()).toBeGreaterThan(
+        uneditedDraft.sys.modifiedAt.toMillis()
       );
+    });
+
+    it('publishDocs() clears scheduling metadata from Published and Drafts', async () => {
+      const projectId = 'publish-clears-schedule-test';
+      const client = createTestClient(db, projectId);
+      await seedScheduledDoc(db, projectId, 'overlap', {
+        scheduledAt: Timestamp.fromMillis(Date.now() + 60 * 60 * 1000),
+        draftFields: {title: 'release title'},
+      });
+
+      await client.publishDocs(['pages/overlap'], {
+        publishedBy: 'publisher@example.com',
+      });
+
+      const collectionPath = `Projects/${projectId}/Collections/pages`;
+      const publishedDoc = (
+        await db.doc(`${collectionPath}/Published/overlap`).get()
+      ).data()!;
+      expect(publishedDoc.fields).toEqual({title: 'release title'});
+      expect(publishedDoc.sys.scheduledAt).toBeUndefined();
+      expect(publishedDoc.sys.scheduledBy).toBeUndefined();
+
+      const draftDoc = (
+        await db.doc(`${collectionPath}/Drafts/overlap`).get()
+      ).data()!;
+      expect(draftDoc.sys.scheduledAt).toBeUndefined();
+      expect(draftDoc.sys.scheduledBy).toBeUndefined();
+
+      const scheduledDoc = await db
+        .doc(`${collectionPath}/Scheduled/overlap`)
+        .get();
+      expect(scheduledDoc.exists).toBe(false);
     });
 
     it('publishScheduledDocs() skips locked and archived docs', async () => {

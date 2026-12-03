@@ -42,6 +42,11 @@ import {
 } from '../../../documents/doc.js';
 import {useAddToRelease} from '../../../releases/components/AddToReleaseModal/AddToReleaseModal.js';
 import {useAddToReleaseModal} from '../../../releases/components/AddToReleaseModal/useAddToReleaseModal.js';
+import {ScheduleConflictWarning} from '../../../releases/components/ScheduleConflictWarning/ScheduleConflictWarning.js';
+import {
+  type DocScheduleConflict,
+  computeDocScheduleConflicts,
+} from '../../../releases/schedule-conflicts.js';
 import {usePublishChecks} from '../../../releases/usePublishChecks.js';
 import {useCurrentUserPermissions} from '../../../users/useCurrentUserPermissions.js';
 
@@ -572,6 +577,11 @@ function ReleasePicker(props: {
   const addToReleaseModal = useAddToReleaseModal({docIds});
   const [query, setQuery] = useState('');
   const [pendingId, setPendingId] = useState('');
+  const [conflictConfirm, setConflictConfirm] = useState<{
+    releaseId: string;
+    conflicts: DocScheduleConflict[];
+  } | null>(null);
+  const [acknowledgeConflicts, setAcknowledgeConflicts] = useState(false);
 
   const q = query.trim().toLowerCase();
   const filtered = q
@@ -582,13 +592,68 @@ function ReleasePicker(props: {
       )
     : releases;
 
-  async function onPick(releaseId: string) {
+  async function commitPick(releaseId: string) {
     setPendingId(releaseId);
     const success = await addToRelease(releaseId, docIds);
     setPendingId('');
     if (success) {
       props.onDone();
     }
+  }
+
+  async function onPick(releaseId: string) {
+    const release = releases.find((r) => r.id === releaseId);
+    if (release?.scheduledAt) {
+      const draftsById: Record<string, CMSDoc> = {};
+      for (const doc of props.docs) {
+        draftsById[doc.id] = doc;
+      }
+      const conflicts = computeDocScheduleConflicts(
+        docIds,
+        draftsById,
+        releases,
+        {excludeReleaseId: releaseId}
+      );
+      if (conflicts.length > 0) {
+        setAcknowledgeConflicts(false);
+        setConflictConfirm({releaseId, conflicts});
+        return;
+      }
+    }
+    await commitPick(releaseId);
+  }
+
+  if (conflictConfirm) {
+    return (
+      <div className="BulkActionBar__releasePicker flex flex-col gap-3 p-3">
+        <ScheduleConflictWarning
+          className="BulkActionBar__releasePicker__conflictWarning"
+          target="add-to-release"
+          targetReleaseId={conflictConfirm.releaseId}
+          conflicts={conflictConfirm.conflicts}
+          acknowledged={acknowledgeConflicts}
+          onAcknowledgedChange={setAcknowledgeConflicts}
+        />
+        <div className="BulkActionBar__releasePicker__conflictButtons flex justify-end gap-2">
+          <Button
+            size="sm"
+            disabled={submitting}
+            onClick={() => setConflictConfirm(null)}
+          >
+            Back
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={!acknowledgeConflicts}
+            loading={submitting}
+            onClick={() => commitPick(conflictConfirm.releaseId)}
+          >
+            Add to release
+          </Button>
+        </div>
+      </div>
+    );
   }
 
   return (
