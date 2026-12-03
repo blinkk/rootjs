@@ -1680,6 +1680,9 @@ export class RootCMSClient {
     const publishedDocs: any[] = [];
     for (const doc of docs) {
       const {id, collection, slug, sys, fields} = doc;
+      const publishedSys = {...(sys || {})};
+      delete publishedSys.scheduledAt;
+      delete publishedSys.scheduledBy;
       const draftRef = this.db.doc(
         `${projectCollectionsPath}/${collection}/Drafts/${slug}`
       );
@@ -1692,8 +1695,8 @@ export class RootCMSClient {
 
       // Only update `firstPublished` if it doesn't already exist.
       const firstPublishedAt =
-        sys.firstPublishedAt ?? FieldValue.serverTimestamp();
-      const firstPublishedBy = sys.firstPublishedBy ?? publishedBy;
+        publishedSys.firstPublishedAt ?? FieldValue.serverTimestamp();
+      const firstPublishedBy = publishedSys.firstPublishedBy ?? publishedBy;
 
       // Save published doc.
       batch.set(publishedRef, {
@@ -1702,7 +1705,7 @@ export class RootCMSClient {
         slug,
         fields: fields || {},
         sys: {
-          ...sys,
+          ...publishedSys,
           firstPublishedAt: firstPublishedAt,
           firstPublishedBy: firstPublishedBy,
           publishedAt: FieldValue.serverTimestamp(),
@@ -1721,7 +1724,7 @@ export class RootCMSClient {
         slug,
         fields: fields || {},
         sys: {
-          ...sys,
+          ...publishedSys,
           firstPublishedAt: firstPublishedAt,
           firstPublishedBy: firstPublishedBy,
           publishedAt: FieldValue.serverTimestamp(),
@@ -1989,7 +1992,7 @@ export class RootCMSClient {
   }
 
   /**
-   * Publishes scheduled docs.
+   * Publishes scheduled docs using each doc's current draft.
    */
   async publishScheduledDocs() {
     const projectCollectionsPath = `Projects/${this.projectId}/Collections`;
@@ -2030,9 +2033,9 @@ export class RootCMSClient {
       return [];
     }
 
-    // Fetch the current draft for each scheduled doc. The scheduled doc is a
-    // snapshot of the draft at the time it was scheduled, but publishing locks
-    // and archiving are applied to the draft afterwards.
+    // Fetch the current draft for each scheduled doc. Scheduled docs publish
+    // the current draft directly (matching scheduled releases), and respect
+    // publishing locks and archiving on the draft.
     const draftSnapshots = await this.db.getAll(
       ...dueDocs.map((doc) =>
         this.db.doc(
@@ -2080,12 +2083,12 @@ export class RootCMSClient {
     }
 
     // If the dependency graph is enabled, update the published-mode edges in
-    // the same batch as the publish.
+    // the same batch as the publish using each doc's current draft fields.
     const depGraphOps = await this.buildDependencyGraphPublishOps(
       docs.map((doc) => ({
         collection: doc.collection || '',
         slug: doc.slug || '',
-        fields: doc.data?.fields,
+        fields: doc.draft.fields,
       }))
     );
 
@@ -2107,36 +2110,29 @@ export class RootCMSClient {
       const publishedRef = this.db.doc(
         `${projectCollectionsPath}/${collection}/Published/${slug}`
       );
-      const {scheduledAt, scheduledBy, ...sys} = data.sys || {};
+      const scheduledBy =
+        data.sys?.scheduledBy || draft.sys?.scheduledBy || 'root-cms-client';
+      const sys = {...(draft.sys || {})};
+      delete sys.scheduledAt;
+      delete sys.scheduledBy;
 
       // Only update `firstPublished` if it doesn't already exist.
-      const firstPublishedAt = sys.firstPublishedAt ?? scheduledAt;
-      const firstPublishedBy =
-        sys.firstPublishedBy ?? (scheduledBy || 'root-cms-client');
+      const firstPublishedAt =
+        sys.firstPublishedAt ?? FieldValue.serverTimestamp();
+      const firstPublishedBy = sys.firstPublishedBy ?? scheduledBy;
 
-      // If the draft was edited after it was scheduled, the published content
-      // (the scheduled snapshot) is older than the draft. The CMS shows a doc
-      // as having unpublished changes when `modifiedAt > publishedAt`, so use
-      // explicit timestamps to keep the draft's `modifiedAt` after
-      // `publishedAt`. Otherwise the newer draft edits would appear published.
-      const hasNewerDraftEdits =
-        toMillis(draft.sys?.modifiedAt) > toMillis(sys.modifiedAt);
-      const publishedAt = hasNewerDraftEdits
-        ? Timestamp.now()
-        : FieldValue.serverTimestamp();
-
-      // Save published doc.
+      // Save published doc from the current draft.
       batch.set(publishedRef, {
         id,
         collection,
         slug,
-        fields: data.fields || {},
+        fields: draft.fields || {},
         sys: {
           ...sys,
           firstPublishedAt: firstPublishedAt,
           firstPublishedBy: firstPublishedBy,
-          publishedAt: publishedAt,
-          publishedBy: scheduledBy || '',
+          publishedAt: FieldValue.serverTimestamp(),
+          publishedBy: scheduledBy,
         },
       });
       batchCount += 1;
@@ -2149,13 +2145,13 @@ export class RootCMSClient {
         id,
         collection,
         slug,
-        fields: data.fields || {},
+        fields: draft.fields || {},
         sys: {
           ...sys,
           firstPublishedAt: firstPublishedAt,
           firstPublishedBy: firstPublishedBy,
-          publishedAt: publishedAt,
-          publishedBy: scheduledBy || '',
+          publishedAt: FieldValue.serverTimestamp(),
+          publishedBy: scheduledBy,
         },
         tags: versionTags,
       };
@@ -2165,7 +2161,7 @@ export class RootCMSClient {
       batch.set(versionRef, versionData);
       batchCount += 1;
 
-      // Remove published doc.
+      // Remove the schedule record.
       batch.delete(scheduledRef);
       batchCount += 1;
 
@@ -2176,15 +2172,8 @@ export class RootCMSClient {
         'sys.scheduledBy': FieldValue.delete(),
         'sys.firstPublishedAt': firstPublishedAt,
         'sys.firstPublishedBy': firstPublishedBy,
-        'sys.publishedAt': publishedAt,
-        'sys.publishedBy': scheduledBy || 'root-cms-client',
-        ...(hasNewerDraftEdits
-          ? {
-              'sys.modifiedAt': Timestamp.fromMillis(
-                (publishedAt as Timestamp).toMillis() + 1
-              ),
-            }
-          : {}),
+        'sys.publishedAt': FieldValue.serverTimestamp(),
+        'sys.publishedBy': scheduledBy,
       });
       batchCount += 1;
 
@@ -2193,7 +2182,7 @@ export class RootCMSClient {
       if (tm) {
         const localeDocs = translationsByDocId[id] || [];
         batchCount += tm.addPublishTranslationsOps(localeDocs, batch, {
-          publishedBy: scheduledBy || 'root-cms-client',
+          publishedBy: scheduledBy,
         });
       }
 
@@ -4024,17 +4013,6 @@ export function unmarshalData(data: any): any {
  * @param value - The value to check
  * @returns True if the value is defined, false otherwise
  */
-/**
- * Returns the millis of a firestore timestamp value, or 0 if the value is not
- * a timestamp.
- */
-function toMillis(value: any): number {
-  if (value && typeof value.toMillis === 'function') {
-    return value.toMillis();
-  }
-  return 0;
-}
-
 function isDef(value: any): boolean {
   return value !== undefined && value !== null;
 }

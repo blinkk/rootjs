@@ -4,6 +4,7 @@ import {
   cmsCopyDoc,
   cmsCreateDoc,
   cmsPublishDocs,
+  cmsScheduleDoc,
   cmsSetDocSortKey,
   getDraftDocs,
 } from './doc.js';
@@ -46,6 +47,10 @@ vi.mock('firebase/firestore', () => ({
   serverTimestamp: mocks.serverTimestamp,
   setDoc: mocks.setDoc,
   startAfter: mocks.startAfter,
+  Timestamp: {
+    fromMillis: (ms: number) => ({toMillis: () => ms}),
+    now: () => ({toMillis: () => Date.now()}),
+  },
   updateDoc: mocks.updateDoc,
   where: mocks.where,
   writeBatch: mocks.writeBatch,
@@ -593,5 +598,66 @@ describe('cmsPublishDocs', () => {
     await expect(
       cmsPublishDocs(['pages/exists', 'pages/missing'])
     ).rejects.toThrow('doc does not exist: pages/missing');
+  });
+});
+
+describe('cmsScheduleDoc', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setupWindowMocks();
+  });
+
+  it('stores scheduling metadata without snapshotting draft fields', async () => {
+    const transaction = {
+      get: vi.fn().mockResolvedValue({
+        exists: () => true,
+        data: () => ({
+          id: 'pages/foo',
+          collection: 'pages',
+          slug: 'foo',
+          sys: {modifiedAt: {toMillis: () => 1000}},
+          fields: {title: 'Draft title'},
+        }),
+      }),
+      update: vi.fn(),
+      set: vi.fn(),
+    };
+    mocks.runTransaction.mockImplementation(
+      async (_db: unknown, cb: (tx: typeof transaction) => Promise<void>) => {
+        await cb(transaction);
+      }
+    );
+
+    const scheduledMillis = 1_900_000_000_000;
+    await cmsScheduleDoc('pages/foo', scheduledMillis, {
+      publishMessage: 'Launch update',
+    });
+
+    expect(transaction.update).toHaveBeenCalledWith(
+      'doc:Projects/test-project/Collections/pages/Drafts/foo',
+      {
+        'sys.scheduledAt': expect.objectContaining({
+          toMillis: expect.any(Function),
+        }),
+        'sys.scheduledBy': 'editor@example.com',
+      }
+    );
+    expect(transaction.set).toHaveBeenCalledWith(
+      'doc:Projects/test-project/Collections/pages/Scheduled/foo',
+      {
+        id: 'pages/foo',
+        collection: 'pages',
+        slug: 'foo',
+        sys: {
+          scheduledAt: expect.objectContaining({
+            toMillis: expect.any(Function),
+          }),
+          scheduledBy: 'editor@example.com',
+        },
+        scheduledPublishMessage: 'Launch update',
+      }
+    );
+    const scheduledPayload = transaction.set.mock.calls[0][1];
+    expect(scheduledPayload.fields).toBeUndefined();
   });
 });

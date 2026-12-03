@@ -105,6 +105,7 @@ import {
 import {usePinnedCommentThreads} from '../../../comments/usePinnedCommentThreads.js';
 import {useLockPublishingModal} from '../../../releases/components/LockPublishingModal/useLockPublishingModal.js';
 import {usePublishDocModal} from '../../../releases/components/PublishDocModal/usePublishDocModal.js';
+import {usePendingReleases} from '../../../releases/usePendingReleases.js';
 import {useEditTranslationsModal} from '../../../translations/components/EditTranslationsModal/useEditTranslationsModal.js';
 import {useLocalizationModal} from '../../../translations/components/LocalizationModal/useLocalizationModal.js';
 import {
@@ -282,7 +283,7 @@ export function DocEditor(props: DocEditorProps) {
               />
             )}
             {!loading && !props.hideStatusBar && (
-              <DocEditor.ScheduledNotice draft={draft} />
+              <DocEditor.ScheduledNotice docId={props.docId} draft={draft} />
             )}
             <div className="DocEditor__fields">
               {fields.map((field) => (
@@ -661,15 +662,24 @@ const STATUS_BAR_GROUP_BUTTON_CLASSES =
 const STATUS_BAR_LABEL_CLASSES = 'max-md:sr-only';
 
 /**
- * Lets editors know that a scheduled publish uses the doc's content from when
- * it was scheduled, so edits made afterwards aren't included.
+ * Lets editors know when a doc is scheduled to publish (directly or via a
+ * scheduled release) and that edits saved to the draft will be included when
+ * it goes live.
  */
-DocEditor.ScheduledNotice = (props: {draft: DraftDocContext}) => {
+DocEditor.ScheduledNotice = (props: {
+  docId: string;
+  draft: DraftDocContext;
+}) => {
   const [sys, setSys] = useState<CMSDoc['sys'] | null>(
     props.draft.controller.getData()?.sys || null
   );
   useDraftDocField('sys', (sys: CMSDoc['sys']) => setSys(sys));
-  if (!sys || !testIsScheduled({sys} as CMSDoc)) {
+  const {getReleasesForDoc} = usePendingReleases();
+  const isDirectlyScheduled = Boolean(sys && testIsScheduled({sys} as CMSDoc));
+  const scheduledReleases = getReleasesForDoc(props.docId).filter((release) =>
+    Boolean(release.scheduledAt)
+  );
+  if (!isDirectlyScheduled && scheduledReleases.length === 0) {
     return null;
   }
   return (
@@ -678,12 +688,30 @@ DocEditor.ScheduledNotice = (props: {draft: DraftDocContext}) => {
         size={16}
         className="DocEditor__scheduledNotice__icon mt-0.5 shrink-0"
       />
-      <Text size="body-sm">
-        Scheduled to publish {formatDateTime(sys.scheduledAt!)} by{' '}
-        {sys.scheduledBy}. Edits made after scheduling won't be included in the
-        scheduled publish. To include them, unschedule and schedule the doc
-        again.
-      </Text>
+      <div className="DocEditor__scheduledNotice__body flex flex-col gap-1">
+        {isDirectlyScheduled && (
+          <Text size="body-sm">
+            Scheduled to publish {formatDateTime(sys!.scheduledAt!)} by{' '}
+            {sys!.scheduledBy}. Any edits saved to this draft before then will
+            be included in the scheduled publish.
+          </Text>
+        )}
+        {scheduledReleases.map((release) => (
+          <Text key={release.id} size="body-sm">
+            Scheduled to publish in release{' '}
+            <a
+              className="font-mono text-link hover:underline"
+              href={`/cms/releases/${release.id}`}
+            >
+              {release.id}
+            </a>{' '}
+            ({formatDateTime(release.scheduledAt!)}
+            {release.scheduledBy ? ` by ${release.scheduledBy}` : ''}). Any
+            edits saved to this draft before then will be included when the
+            release publishes.
+          </Text>
+        ))}
+      </div>
     </div>
   );
 };

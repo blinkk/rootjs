@@ -1,5 +1,5 @@
 import {Timestamp} from 'firebase/firestore';
-import {useState, useRef} from 'preact/hooks';
+import {useEffect, useRef, useState} from 'preact/hooks';
 import {Button} from '../../../../primitives/Button/Button.js';
 import {
   type ContextModalProps,
@@ -10,7 +10,9 @@ import {showNotification} from '../../../../primitives/Toast/toastStore.js';
 import {notifyErrors} from '../../../../utils/notifications.js';
 import {getLocalISOString} from '../../../../utils/time.js';
 import {scheduleRelease} from '../../release.js';
+import {useScheduleConflicts} from '../../schedule-conflicts.js';
 import {usePublishChecks} from '../../usePublishChecks.js';
+import {ScheduleConflictWarning} from '../ScheduleConflictWarning/ScheduleConflictWarning.js';
 import {SCHEDULE_RELEASE_MODAL_ID} from './useScheduleReleaseModal.js';
 
 export type PublishType = 'now' | 'scheduled' | '';
@@ -34,11 +36,28 @@ export function ScheduleReleaseModal(
   const {innerProps: props, context, id} = modalProps;
   const [scheduledDate, setScheduledDate] = useState('');
   const [loading, setLoading] = useState(false);
+  const [acknowledgeConflicts, setAcknowledgeConflicts] = useState(false);
   const dateTimeRef = useRef<HTMLInputElement>(null);
   const modals = useModals();
   const publishChecks = usePublishChecks();
+  const scheduleConflicts = useScheduleConflicts({
+    docIds: props.docIds || [],
+    excludeReleaseId: props.releaseId,
+  });
+
+  useEffect(() => {
+    setAcknowledgeConflicts(false);
+  }, [scheduleConflicts.conflicts]);
+
+  const hasUnacknowledgedConflicts =
+    scheduleConflicts.conflicts.length > 0 && !acknowledgeConflicts;
+  const disabled =
+    !scheduledDate || scheduleConflicts.loading || hasUnacknowledgedConflicts;
 
   async function schedule() {
+    if (disabled) {
+      return;
+    }
     setLoading(true);
     await notifyErrors(async () => {
       const millis = Math.floor(new Date(scheduledDate).getTime());
@@ -103,9 +122,21 @@ export function ScheduleReleaseModal(
             timezone: {Intl.DateTimeFormat().resolvedOptions().timeZone}
           </div>
         </div>
+        <ScheduleConflictWarning
+          className="ScheduleReleaseModal__conflictWarning"
+          target="release"
+          conflicts={scheduleConflicts.conflicts}
+          acknowledged={acknowledgeConflicts}
+          onAcknowledgedChange={setAcknowledgeConflicts}
+        />
         <div className="ScheduleReleaseModal__buttons mt-2 flex justify-end gap-3">
           <Button onClick={() => context.closeModal(id)}>Cancel</Button>
-          <Button variant="primary" loading={loading} type="submit">
+          <Button
+            variant="primary"
+            disabled={disabled}
+            loading={loading || scheduleConflicts.loading}
+            type="submit"
+          >
             Schedule
           </Button>
         </div>

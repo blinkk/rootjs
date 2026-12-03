@@ -661,7 +661,9 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
       const service = createService();
       await service.rebuildGraph();
 
-      // Seed a scheduled doc whose scheduledAt is in the past.
+      // Update the draft and seed a scheduled record whose scheduledAt is in
+      // the past (scheduled docs publish the current draft directly).
+      await seedDoc(cmsClient, 'Pages/index', {author: ref('Authors/bob')});
       await cmsClient.db
         .doc(
           `Projects/${cmsClient.projectId}/Collections/Pages/Scheduled/index`
@@ -671,15 +673,9 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
           collection: 'Pages',
           slug: 'index',
           sys: {
-            createdAt: Timestamp.now(),
-            createdBy: 'test',
-            modifiedAt: Timestamp.now(),
-            modifiedBy: 'test',
             scheduledAt: Timestamp.fromMillis(Date.now() - 60 * 1000),
             scheduledBy: 'test',
-            locales: ['en'],
           },
-          fields: marshalData({author: ref('Authors/bob')}),
         });
       await cmsClient.publishScheduledDocs();
 

@@ -23,8 +23,11 @@ import {
   addRelease,
   generateReleaseId,
   getRelease,
+  isPendingRelease,
   updateRelease,
 } from '../../release.js';
+import {useScheduleConflicts} from '../../schedule-conflicts.js';
+import {ScheduleConflictWarning} from '../ScheduleConflictWarning/ScheduleConflictWarning.js';
 
 export interface ReleaseFormProps {
   className?: string;
@@ -45,10 +48,27 @@ export function ReleaseForm(props: ReleaseFormProps) {
   const [description, setDescription] = useState('');
   const [docIds, setDocIds] = useState<string[]>([]);
   const [dataSourceIds, setDataSourceIds] = useState<string[]>([]);
+  const [isScheduledRelease, setIsScheduledRelease] = useState(false);
+  const [acknowledgeConflicts, setAcknowledgeConflicts] = useState(false);
   const docPickerModal = useDocPickerModal();
   const dataSourceSelectModal = useDataSourceSelectModal();
 
   const {canPublish} = useCurrentUserPermissions();
+
+  const scheduleConflicts = useScheduleConflicts({
+    docIds,
+    excludeReleaseId: props.releaseId,
+    enabled: isScheduledRelease,
+  });
+
+  useEffect(() => {
+    setAcknowledgeConflicts(false);
+  }, [scheduleConflicts.conflicts]);
+
+  const hasUnacknowledgedConflicts =
+    isScheduledRelease &&
+    (scheduleConflicts.loading ||
+      (scheduleConflicts.conflicts.length > 0 && !acknowledgeConflicts));
 
   async function fetchRelease(releaseId: string) {
     console.log(releaseId);
@@ -57,6 +77,9 @@ export function ReleaseForm(props: ReleaseFormProps) {
       setDescription(release?.description || '');
       setDocIds(release?.docIds || []);
       setDataSourceIds(release?.dataSourceIds || []);
+      setIsScheduledRelease(
+        Boolean(release && isPendingRelease(release) && release.scheduledAt)
+      );
     });
     setLoading(false);
   }
@@ -70,6 +93,9 @@ export function ReleaseForm(props: ReleaseFormProps) {
   }, [props.releaseId]);
 
   async function onSubmit() {
+    if (hasUnacknowledgedConflicts) {
+      return;
+    }
     setError('');
     const id = (props.releaseId || releaseId).trim();
     if (!id) {
@@ -260,6 +286,16 @@ export function ReleaseForm(props: ReleaseFormProps) {
           {'Select'}
         </Button>
       </Field>
+      {isScheduledRelease && (
+        <ScheduleConflictWarning
+          className="ReleaseForm__conflictWarning"
+          target="release"
+          conflicts={scheduleConflicts.conflicts}
+          acknowledged={acknowledgeConflicts}
+          onAcknowledgedChange={setAcknowledgeConflicts}
+          acknowledgeLabel="I understand and want to save this scheduled release anyway"
+        />
+      )}
       <div className="ReleaseForm__buttons mt-10 flex gap-3">
         <ConditionalTooltip
           label="You don't have access to create or edit releases"
@@ -269,8 +305,8 @@ export function ReleaseForm(props: ReleaseFormProps) {
             className="ReleaseForm__submit"
             variant="blue"
             type="submit"
-            loading={submitting}
-            disabled={!canPublish}
+            loading={submitting || scheduleConflicts.loading}
+            disabled={!canPublish || hasUnacknowledgedConflicts}
           >
             {props.buttonLabel || 'Save'}
           </Button>
