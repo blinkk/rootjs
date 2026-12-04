@@ -1,4 +1,5 @@
 ---
+bump: minor
 packages: [root-cms]
 ---
 
