@@ -34,7 +34,7 @@ export async function refreshCronFailures() {
   }
 }
 
-/** Marks a failure as seen, which hides the alert shown in the top bar. */
+/** Marks a failure as seen, which hides the warning banner. */
 export async function acknowledgeCronFailure(job: string) {
   const res = await fetch('/cms/api/cron.acknowledge', {
     method: 'POST',
