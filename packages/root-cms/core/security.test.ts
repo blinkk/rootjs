@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {
   assertFails,
   assertSucceeds,
@@ -13,9 +14,16 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
+import {
+  deleteObject,
+  getMetadata,
+  ref,
+  updateMetadata,
+  uploadString,
+} from 'firebase/storage';
 import {afterAll, beforeAll, beforeEach, test} from 'vitest';
 
-import {FIRESTORE_RULES} from './security.js';
+import {FIRESTORE_RULES, STORAGE_RULES} from './security.js';
 
 let testEnv: RulesTestEnvironment;
 
@@ -23,11 +31,12 @@ beforeAll(async () => {
   testEnv = await initializeTestEnvironment({
     projectId: 'rootjs-cms',
     firestore: {rules: FIRESTORE_RULES},
+    storage: {rules: STORAGE_RULES},
   });
 });
 
 beforeEach(async () => {
-  await testEnv.clearFirestore();
+  await Promise.all([testEnv.clearFirestore(), testEnv.clearStorage()]);
 });
 
 afterAll(async () => {
@@ -452,4 +461,78 @@ test('should allow contributors to edit draft translations and tasks, but not pu
   await assertFails(
     setDoc(doc(victorDb, 'Projects/foo/Counters/tasks'), {lastTaskId: 2})
   );
+});
+
+test('storage rules authorize uploads via rootCmsRoles custom claims without Firestore', async () => {
+  const adamStorage = testEnv
+    .authenticatedContext('adam', {
+      email: 'adam@example.com',
+      rootCmsRoles: {foo: 'ADMIN', bar: 'VIEWER'},
+    })
+    .storage();
+  const edithStorage = testEnv
+    .authenticatedContext('edith', {
+      email: 'edith@example.com',
+      rootCmsRoles: {foo: 'EDITOR'},
+    })
+    .storage();
+  const connieStorage = testEnv
+    .authenticatedContext('connie', {
+      email: 'connie@example.com',
+      rootCmsRoles: {foo: 'CONTRIBUTOR'},
+    })
+    .storage();
+  const victorStorage = testEnv
+    .authenticatedContext('victor', {
+      email: 'victor@example.com',
+      rootCmsRoles: {foo: 'VIEWER'},
+    })
+    .storage();
+  const noClaimStorage = testEnv
+    .authenticatedContext('outsider', {email: 'outsider@example.com'})
+    .storage();
+  const unauthedStorage = testEnv.unauthenticatedContext().storage();
+
+  // ADMIN, EDITOR, and CONTRIBUTOR can upload, update metadata, and delete under `{site}/uploads/`.
+  await assertSucceeds(
+    uploadString(ref(adamStorage, 'foo/uploads/a.txt'), 'hello')
+  );
+  await assertSucceeds(
+    updateMetadata(ref(adamStorage, 'foo/uploads/a.txt'), {
+      cacheControl: 'public, max-age=31536000',
+    })
+  );
+  await assertSucceeds(
+    uploadString(ref(edithStorage, 'foo/uploads/nested/e.txt'), 'hello')
+  );
+  await assertSucceeds(
+    uploadString(ref(connieStorage, 'foo/uploads/c.txt'), 'hello')
+  );
+
+  // Public reads are allowed under `{site}/uploads/`.
+  await assertSucceeds(getMetadata(ref(unauthedStorage, 'foo/uploads/a.txt')));
+
+  // VIEWER, users without claims, unauthenticated users, other sites, and non-upload paths are denied.
+  await assertFails(
+    uploadString(ref(victorStorage, 'foo/uploads/v.txt'), 'hello')
+  );
+  await assertFails(deleteObject(ref(victorStorage, 'foo/uploads/a.txt')));
+  await assertFails(
+    uploadString(ref(noClaimStorage, 'foo/uploads/o.txt'), 'hello')
+  );
+  await assertFails(
+    uploadString(ref(unauthedStorage, 'foo/uploads/u.txt'), 'hello')
+  );
+  await assertFails(
+    uploadString(ref(adamStorage, 'bar/uploads/b.txt'), 'hello')
+  );
+  await assertFails(
+    uploadString(ref(adamStorage, 'baz/uploads/z.txt'), 'hello')
+  );
+  await assertFails(
+    uploadString(ref(adamStorage, 'foo/private/a.txt'), 'hello')
+  );
+
+  // Editors can delete uploaded files.
+  await assertSucceeds(deleteObject(ref(adamStorage, 'foo/uploads/a.txt')));
 });

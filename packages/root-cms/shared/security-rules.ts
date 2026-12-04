@@ -8,12 +8,19 @@ import {hashStr} from './strings.js';
 export const FIRESTORE_RULES_VERSION = 2;
 
 /**
+ * Firebase Auth custom claim key holding a user's per-site CMS roles
+ * (`{[siteId]: role}`). Read by the Storage security rules so upload
+ * authorization is self-contained without cross-service Firestore lookups.
+ */
+export const ROOT_CMS_ROLES_CLAIM = 'rootCmsRoles';
+
+/**
  * Current version of the Root.js CMS Firebase Storage security rules. Increment
- * this whenever the permissions in `getStorageRules()` change. The version is
+ * this whenever the permissions in `STORAGE_RULES` change. The version is
  * recorded in the rules' BEGIN marker and stamped on the project doc by the
  * CLI; the CMS UI does not check it yet.
  */
-export const STORAGE_RULES_VERSION = 1;
+export const STORAGE_RULES_VERSION = 2;
 
 /** Comment marker denoting the start of the Root.js CMS managed rules block. */
 export const ROOT_CMS_RULES_START = `// === BEGIN ROOT CMS MANAGED RULES (version: ${FIRESTORE_RULES_VERSION}) — DO NOT EDIT ===`;
@@ -122,20 +129,11 @@ ${FIRESTORE_RULES_MANAGED_BLOCK}
 `;
 
 /**
- * Returns the Root.js CMS managed block inside `match /b/{bucket}/o` of the
- * Firebase Storage rules. Site roles are read from the Firestore database
- * `databaseId` (defaults to `'(default)'`).
+ * The Root.js CMS managed block inside `match /b/{bucket}/o` of the Firebase
+ * Storage security rules. Custom project rules placed outside these markers are
+ * preserved when updating the Root.js CMS rules.
  */
-export function getStorageRulesManagedBlock(
-  databaseId?: string | null
-): string {
-  const id = normalizeFirestoreDatabaseId(databaseId);
-  // The id is interpolated into the rules source, so only allow the characters
-  // Firestore permits in a database id.
-  if (id !== '(default)' && !/^[a-z][a-z0-9-]{2,61}[a-z0-9]$/.test(id)) {
-    throw new Error(`invalid Firestore database id: ${id}`);
-  }
-  return `    ${ROOT_CMS_STORAGE_RULES_START}
+export const STORAGE_RULES_MANAGED_BLOCK = `    ${ROOT_CMS_STORAGE_RULES_START}
     match /{allPaths=**} {
       allow read, write: if false;
     }
@@ -143,37 +141,34 @@ export function getStorageRulesManagedBlock(
     match /{site}/uploads/{allPaths=**} {
       allow read;
       allow write:
-        if request.auth != null && userCanEdit(site);
-    }
-
-    function userCanEdit(site) {
-      let roles = firestore.get(/databases/${id}/documents/Projects/$(site)).data.roles;
-      let email = request.auth.token.email;
-      let domain = '*@' + email.split('@')[1];
-      return (roles[email] in ['ADMIN', 'EDITOR', 'CONTRIBUTOR']) || (roles[domain] in ['ADMIN', 'EDITOR', 'CONTRIBUTOR']);
+        if request.auth != null
+        && request.auth.token.get('${ROOT_CMS_ROLES_CLAIM}', {}).get(site, '') in ['ADMIN', 'EDITOR', 'CONTRIBUTOR'];
     }
     ${ROOT_CMS_RULES_END}`;
-}
 
 /**
- * Returns the full Firebase Storage rules file for CMS uploads. Files are
- * stored under `{siteId}/uploads/...` and anyone who can edit drafts on that
- * site can upload. Site roles are read from the Firestore database
- * `databaseId` (defaults to `'(default)'`), which requires the Firebase
- * Storage service agent to have `roles/firebaserules.firestoreServiceAgent`.
+ * Full Firebase Storage rules file for CMS uploads. Files are stored under
+ * `{siteId}/uploads/...` and anyone whose Firebase Auth token carries an
+ * `ADMIN`, `EDITOR`, or `CONTRIBUTOR` role for that site in `rootCmsRoles` can
+ * upload. Rules are self-contained and do not read from Firestore.
  */
-export function getStorageRules(databaseId?: string | null): string {
-  return `rules_version = '2';
+export const STORAGE_RULES = `rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-${getStorageRulesManagedBlock(databaseId)}
+${STORAGE_RULES_MANAGED_BLOCK}
   }
 }
 `;
+
+/** Returns the Root.js CMS managed block for Firebase Storage rules. */
+export function getStorageRulesManagedBlock(): string {
+  return STORAGE_RULES_MANAGED_BLOCK;
 }
 
-/** Firebase Storage rules for projects using the `(default)` database. */
-export const STORAGE_RULES = getStorageRules();
+/** Returns the full Firebase Storage rules file for CMS uploads. */
+export function getStorageRules(): string {
+  return STORAGE_RULES;
+}
 
 /**
  * Stored on `Projects/{projectId}.securityRulesVersion` so the CMS can verify
@@ -262,17 +257,15 @@ export function mergeFirestoreRules(
 
 /**
  * Merges the latest Root.js CMS Storage security rules into `existingSource`,
- * preserving any custom rules outside the BEGIN/END markers. Site roles are
- * read from the Firestore database `options.databaseId`.
+ * preserving any custom rules outside the BEGIN/END markers.
  */
 export function mergeStorageRules(
-  existingSource: string | null | undefined,
-  options?: {databaseId?: string | null}
+  existingSource: string | null | undefined
 ): MergeRulesResult {
   return mergeManagedRules(existingSource, {
     label: 'Storage',
-    fullSource: getStorageRules(options?.databaseId),
-    managedBlock: getStorageRulesManagedBlock(options?.databaseId),
+    fullSource: STORAGE_RULES,
+    managedBlock: STORAGE_RULES_MANAGED_BLOCK,
     legacyHashes: LEGACY_STORAGE_RULES_HASHES,
   });
 }

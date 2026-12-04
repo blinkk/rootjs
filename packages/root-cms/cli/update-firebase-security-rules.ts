@@ -83,7 +83,6 @@ export async function updateFirebaseSecurityRules(
   const storageVersion = await updateStorageSecurityRules({
     gcpProjectId,
     bucket: cmsPluginOptions.firebaseConfig.storageBucket,
-    databaseId,
     force: options.force,
   });
   if (storageVersion !== null) {
@@ -95,17 +94,16 @@ export async function updateFirebaseSecurityRules(
 
 /**
  * Updates the Storage security rules for `bucket` so uploads are authorized
- * against the site roles in the Firestore database `databaseId`. Returns the
+ * against the user's `rootCmsRoles` Firebase Auth custom claim. Returns the
  * released rules version, or `null` if the rules were left as-is. Problems are
  * reported without throwing since the Firestore rules are already updated.
  */
 export async function updateStorageSecurityRules(options: {
   gcpProjectId: string;
   bucket?: string;
-  databaseId: string;
   force?: boolean;
 }): Promise<number | null> {
-  const {gcpProjectId, bucket, databaseId} = options;
+  const {gcpProjectId, bucket} = options;
   if (!bucket) {
     return null;
   }
@@ -113,7 +111,6 @@ export async function updateStorageSecurityRules(options: {
   try {
     const result = await applyStorageSecurityRules(gcpProjectId, {
       bucket,
-      databaseId,
       force: options.force,
     });
     if (result.status === 'unchanged') {

@@ -4,7 +4,7 @@ import path from 'node:path';
 import {STORAGE_RULES, mergeStorageRules} from '../../core/security.js';
 import {mutate, reuse, SetupContext} from './context.js';
 import {gcloudJson, isGcpError} from './gcp.js';
-import {addProjectBinding, hasBinding} from './iam.js';
+import {hasBinding} from './iam.js';
 import {applyRules} from './rules.js';
 
 const STORAGE_API = 'https://firebasestorage.googleapis.com/v1alpha';
@@ -61,15 +61,6 @@ export async function setupStorage(ctx: SetupContext, options: {gci: boolean}) {
     merge: mergeStorageRules,
     consoleUrl: `https://console.firebase.google.com/project/${projectId}/storage/${bucket}/rules`,
   });
-
-  // The storage rules read site roles from Firestore, which needs this grant
-  // on the Firebase Storage service agent.
-  const storageAgent = `serviceAccount:service-${ctx.state.gcpProjectNumber || 'PROJECT_NUMBER'}@gcp-sa-firebasestorage.iam.gserviceaccount.com`;
-  await addProjectBinding(
-    ctx,
-    storageAgent,
-    'roles/firebaserules.firestoreServiceAgent'
-  );
 
   const info =
     ctx.dryRun && !ctx.state.gcpProjectNumber

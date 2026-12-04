@@ -198,12 +198,6 @@ function finishedProject(site = 'www'): FakeGcp {
       'gcloud projects get-iam-policy',
       JSON.stringify({
         bindings: [
-          {
-            role: 'roles/firebaserules.firestoreServiceAgent',
-            members: [
-              `serviceAccount:service-${NUMBER}@gcp-sa-firebasestorage.iam.gserviceaccount.com`,
-            ],
-          },
           {role: `projects/${PROJECT}/roles/rootCmsServer`, members: [sa]},
           {
             role: 'roles/secretmanager.secretAccessor',
@@ -227,6 +221,7 @@ function finishedProject(site = 'www'): FakeGcp {
           'datastore.indexes.list',
           'firebaseauth.users.createSession',
           'firebaseauth.users.get',
+          'firebaseauth.users.update',
           'storage.objects.create',
           'storage.objects.delete',
           'storage.objects.get',
@@ -287,7 +282,6 @@ describe('root-cms setup', () => {
       `POST ${STORAGE}/projects/${PROJECT}/defaultBucket`,
       `POST ${RULES}/projects/${PROJECT}/rulesets`,
       `POST ${RULES}/projects/${PROJECT}/releases`,
-      expect.stringContaining('roles/firebaserules.firestoreServiceAgent'),
       expect.stringMatching(
         /^gcloud storage buckets update gs:\/\/acme-cms\.firebasestorage\.app --cors-file=/
       ),

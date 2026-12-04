@@ -588,6 +588,26 @@ function ShareSection() {
         );
       }
 
+      const changedEmails = Array.from(
+        new Set([
+          ...Object.keys(savedRoles),
+          ...Object.keys(derivedProjectRoles),
+        ])
+      ).filter(
+        (email) =>
+          !email.startsWith('*@') &&
+          savedRoles[email] !== derivedProjectRoles[email]
+      );
+      if (changedEmails.length > 0) {
+        fetch('/cms/api/users.sync_claims', {
+          method: 'POST',
+          headers: {'content-type': 'application/json'},
+          body: JSON.stringify({emails: changedEmails}),
+        }).catch((err) => {
+          console.warn('failed to sync user claims:', err);
+        });
+      }
+
       const nextSavedState: ShareDoc = {
         globalRoles: draft.globalRoles,
         permissionGroups: draft.permissionGroups,

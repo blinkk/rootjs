@@ -29,6 +29,7 @@ import {SSEEvent, SSESchemaChangedEvent} from '../shared/sse.js';
 import {type AiExtensions} from './ai-extensions.js';
 import {type AiConfig} from './ai.js';
 import {api} from './api.js';
+import {syncUserRoleClaim} from './auth-claims.js';
 import {getInvalidTokenErrorCode} from './auth-errors.js';
 import {writeBuildInfo} from './build-info.js';
 import {type CMSCheck} from './checks.js';
@@ -1090,9 +1091,14 @@ export function cmsPlugin(options: CMSPluginOptions): CMSPlugin {
    * Toolkit. If a `isUserAuthorized()` config is set, this function will also
    * verify via that function. Returns true if the login verification succeeds.
    */
-  async function verifyUserLogin(
-    req: Request
-  ): Promise<{authorized: boolean; reason?: string}> {
+  async function verifyUserLogin(req: Request): Promise<{
+    authorized: boolean;
+    reason?: string;
+    uid?: string;
+    siteId?: string;
+    role?: UserRole | null;
+    tokenClaims?: Record<string, unknown>;
+  }> {
     const idToken = req.body?.idToken;
     if (typeof idToken !== 'string' || !idToken) {
       console.log('login failed: no id token');
@@ -1100,6 +1106,10 @@ export function cmsPlugin(options: CMSPluginOptions): CMSPlugin {
     }
 
     let user: CMSUser;
+    let uid: string;
+    let tokenClaims: Record<string, unknown> | undefined;
+    let siteId: string;
+    let role: UserRole | null;
 
     // On local dev, simply verify the decoded idToken's email is set. The
     // identity toolkit that verifies id tokens requires a service account,
@@ -1114,6 +1124,13 @@ export function cmsPlugin(options: CMSPluginOptions): CMSPlugin {
           return {authorized: false, reason: 'login failed'};
         }
         user = {email: jwt.email};
+        uid =
+          typeof jwt.user_id === 'string'
+            ? jwt.user_id
+            : typeof jwt.sub === 'string'
+              ? jwt.sub
+              : '';
+        tokenClaims = jwt;
       } else {
         const jwt = await auth.verifyIdToken(idToken, true);
         if (isExpired(jwt)) {
@@ -1125,7 +1142,12 @@ export function cmsPlugin(options: CMSPluginOptions): CMSPlugin {
           return {authorized: false, reason: 'login failed'};
         }
         user = {email: jwt.email};
+        uid = jwt.uid;
+        tokenClaims = jwt;
       }
+
+      const cmsClient = new RootCMSClient(req.rootConfig!);
+      siteId = cmsClient.projectId;
 
       // Verify the project's `isUserAuthorized()` config option.
       if (options.isUserAuthorized) {
@@ -1136,17 +1158,19 @@ export function cmsPlugin(options: CMSPluginOptions): CMSPlugin {
         );
         if (!authorized) {
           console.log('login failed: user is not authorized');
+          await syncUserRoleClaim(auth, uid, siteId, null, tokenClaims);
           return {authorized: false, reason: 'not authorized'};
         }
       }
 
       // Verify the user exists in the DB's ACL list.
-      const cmsClient = new RootCMSClient(req.rootConfig!);
-      const userHasAccess = await cmsClient.userExistsInAcl(user.email);
-      if (!userHasAccess) {
+      const acl = await cmsClient.getUserAcl(user.email);
+      if (!acl.exists) {
         console.log('login failed: user is not in the firestore acl list');
+        await syncUserRoleClaim(auth, uid, siteId, null, tokenClaims);
         return {authorized: false, reason: 'not authorized'};
       }
+      role = acl.role;
     } catch (err) {
       // A rejected token is a normal sign-in failure (and a common one, since
       // bots probe this endpoint with junk payloads), so log it without
@@ -1161,7 +1185,7 @@ export function cmsPlugin(options: CMSPluginOptions): CMSPlugin {
       return {authorized: false, reason: 'unknown error'};
     }
 
-    return {authorized: true};
+    return {authorized: true, uid, siteId, role, tokenClaims};
   }
 
   /**
@@ -1707,13 +1731,25 @@ export function cmsPlugin(options: CMSPluginOptions): CMSPlugin {
           req.headers['content-type'] === 'application/json'
         ) {
           try {
-            const {authorized, reason} = await verifyUserLogin(req);
+            const {authorized, reason, uid, siteId, role, tokenClaims} =
+              await verifyUserLogin(req);
             if (!authorized) {
               res
                 .status(401)
                 .json({success: false, error: 'NOT_AUTHORIZED', reason});
               return;
             }
+
+            // Stamp the user's site role onto their Firebase Auth custom claims
+            // so Storage security rules can authorize uploads without reading
+            // from Firestore.
+            const {updated: claimsUpdated} = await syncUserRoleClaim(
+              auth,
+              uid || '',
+              siteId || '',
+              role,
+              tokenClaims
+            );
 
             // Set session expiration to 5 days.
             const expiresIn = 60 * 60 * 24 * 5 * 1000;
@@ -1732,7 +1768,7 @@ export function cmsPlugin(options: CMSPluginOptions): CMSPlugin {
             }
             res.session.setItem(SESSION_COOKIE_AUTH, sessionCookie);
             res.saveSession();
-            res.json({success: true});
+            res.json({success: true, claimsUpdated});
           } catch (err) {
             console.error(err);
             if (err.stack) {
