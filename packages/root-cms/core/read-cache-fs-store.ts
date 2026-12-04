@@ -249,7 +249,17 @@ export class FileSystemReadCacheStore implements ReadCacheStore {
     const prev = this.clearPromise ?? Promise.resolve();
     const rm = prev
       .catch(() => {})
-      .then(() => fs.rm(this.dir, {recursive: true, force: true}));
+      .then(() =>
+        // A write that's in flight (in this process or another worker) can
+        // add a file while the directory is being removed, which fails the
+        // final rmdir with ENOTEMPTY. Retry so the late file is removed too.
+        fs.rm(this.dir, {
+          recursive: true,
+          force: true,
+          maxRetries: 10,
+          retryDelay: 20,
+        })
+      );
     this.clearPromise = rm;
     try {
       await rm;
