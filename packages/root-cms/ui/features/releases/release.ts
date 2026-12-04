@@ -16,7 +16,11 @@ import {renderAutoSlug} from '../../../shared/auto-slug.js';
 import {MultiBatch} from '../../utils/batch.js';
 import {cmsPublishDataSources} from '../data-sources/data-source.js';
 import {removeDocsFromCache} from '../documents/doc-cache.js';
-import {cmsPublishDocs, cmsSyncDependencyGraph} from '../documents/doc.js';
+import {
+  type ScheduledPublishError,
+  cmsPublishDocs,
+  cmsSyncDependencyGraph,
+} from '../documents/doc.js';
 import {logAction} from '../logs/actions.js';
 import {type PublishChecksAuditMetadata} from './publish-checks.js';
 import {
@@ -34,6 +38,8 @@ export interface Release {
   createdBy?: string;
   scheduledAt?: Timestamp;
   scheduledBy?: string;
+  /** Set when a scheduled publish attempt for this release fails. */
+  scheduledPublishError?: ScheduledPublishError;
   publishedAt?: Timestamp;
   publishedBy?: string;
   archivedAt?: Timestamp;
@@ -262,12 +268,14 @@ export async function archiveRelease(id: string) {
     archivedBy: window.firebase.user.email,
     scheduledAt: deleteField(),
     scheduledBy: deleteField(),
+    scheduledPublishError: deleteField(),
   });
   updateReleaseInCache(id, {
     archivedAt: Timestamp.now(),
     archivedBy: window.firebase.user.email ?? undefined,
     scheduledAt: undefined,
     scheduledBy: undefined,
+    scheduledPublishError: undefined,
   });
   logAction('release.archive', {metadata: {releaseId: id}});
 }
@@ -340,6 +348,7 @@ export async function publishRelease(
     publishedBy: window.firebase.user.email,
     scheduledAt: deleteField(),
     scheduledBy: deleteField(),
+    scheduledPublishError: deleteField(),
     rolledBackAt: deleteField(),
     rolledBackBy: deleteField(),
   });
@@ -349,6 +358,7 @@ export async function publishRelease(
     publishedBy: window.firebase.user.email ?? undefined,
     scheduledAt: undefined,
     scheduledBy: undefined,
+    scheduledPublishError: undefined,
     rolledBackAt: undefined,
     rolledBackBy: undefined,
   });
@@ -468,10 +478,12 @@ export async function scheduleRelease(
   await updateDoc(docRef, {
     scheduledAt: timestamp,
     scheduledBy: window.firebase.user.email,
+    scheduledPublishError: deleteField(),
   });
   updateReleaseInCache(id, {
     scheduledAt: timestamp,
     scheduledBy: window.firebase.user.email ?? undefined,
+    scheduledPublishError: undefined,
   });
   const metadata: Record<string, unknown> = {
     releaseId: id,
@@ -501,7 +513,12 @@ export async function cancelScheduledRelease(id: string) {
   await updateDoc(docRef, {
     scheduledAt: deleteField(),
     scheduledBy: deleteField(),
+    scheduledPublishError: deleteField(),
   });
-  updateReleaseInCache(id, {scheduledAt: undefined, scheduledBy: undefined});
+  updateReleaseInCache(id, {
+    scheduledAt: undefined,
+    scheduledBy: undefined,
+    scheduledPublishError: undefined,
+  });
   logAction('release.unschedule', {metadata: {releaseId: id}});
 }

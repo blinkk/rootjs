@@ -663,8 +663,7 @@ const STATUS_BAR_LABEL_CLASSES = 'max-md:sr-only';
 
 /**
  * Lets editors know when a doc is scheduled to publish (directly or via a
- * scheduled release) and that edits saved to the draft will be included when
- * it goes live.
+ * scheduled release), or when a scheduled publish attempt failed and why.
  */
 DocEditor.ScheduledNotice = (props: {
   docId: string;
@@ -675,44 +674,123 @@ DocEditor.ScheduledNotice = (props: {
   );
   useDraftDocField('sys', (sys: CMSDoc['sys']) => setSys(sys));
   const {getReleasesForDoc} = usePendingReleases();
-  const isDirectlyScheduled = Boolean(sys && testIsScheduled({sys} as CMSDoc));
+  const directError =
+    sys?.scheduledAt && sys?.scheduledPublishError
+      ? sys.scheduledPublishError
+      : null;
+  const isDirectlyScheduled = Boolean(
+    sys && !directError && testIsScheduled({sys} as CMSDoc)
+  );
   const scheduledReleases = getReleasesForDoc(props.docId).filter((release) =>
     Boolean(release.scheduledAt)
   );
-  if (!isDirectlyScheduled && scheduledReleases.length === 0) {
+  const failedReleases = scheduledReleases.filter((release) =>
+    Boolean(release.scheduledPublishError)
+  );
+  const upcomingReleases = scheduledReleases.filter(
+    (release) => !release.scheduledPublishError
+  );
+  const hasErrors = Boolean(directError) || failedReleases.length > 0;
+  const hasUpcoming = isDirectlyScheduled || upcomingReleases.length > 0;
+  if (!hasErrors && !hasUpcoming) {
     return null;
   }
   return (
-    <div className="DocEditor__scheduledNotice flex items-start gap-2 text-pretty rounded-md border border-warning-line bg-warning-soft px-3 py-2.5">
-      <IconAlarm
-        size={16}
-        className="DocEditor__scheduledNotice__icon mt-0.5 shrink-0"
-      />
-      <div className="DocEditor__scheduledNotice__body flex flex-col gap-1">
-        {isDirectlyScheduled && (
-          <Text size="body-sm">
-            Scheduled to publish {formatDateTime(sys!.scheduledAt!)} by{' '}
-            {sys!.scheduledBy}. Any edits saved to this draft before then will
-            be included in the scheduled publish.
-          </Text>
-        )}
-        {scheduledReleases.map((release) => (
-          <Text key={release.id} size="body-sm">
-            Scheduled to publish in release{' '}
-            <a
-              className="font-mono text-link hover:underline"
-              href={`/cms/releases/${release.id}`}
-            >
-              {release.id}
-            </a>{' '}
-            ({formatDateTime(release.scheduledAt!)}
-            {release.scheduledBy ? ` by ${release.scheduledBy}` : ''}). Any
-            edits saved to this draft before then will be included when the
-            release publishes.
-          </Text>
-        ))}
-      </div>
-    </div>
+    <>
+      {hasErrors && (
+        <div
+          role="alert"
+          className="DocEditor__scheduledErrorNotice flex items-start gap-2 text-pretty rounded-md border border-danger-line bg-danger-soft px-3 py-2.5"
+        >
+          <IconAlertTriangle
+            size={16}
+            className="DocEditor__scheduledErrorNotice__icon mt-0.5 shrink-0 text-danger"
+            aria-hidden="true"
+          />
+          <div className="DocEditor__scheduledErrorNotice__body flex min-w-0 flex-col gap-1.5">
+            {directError && (
+              <div className="DocEditor__scheduledErrorNotice__item flex flex-col gap-0.5">
+                <Text size="body-sm" weight="semi-bold" className="text-danger">
+                  Scheduled publish failed (scheduled for{' '}
+                  {formatDateTime(sys!.scheduledAt!)}
+                  {sys!.scheduledBy ? ` by ${sys!.scheduledBy}` : ''})
+                </Text>
+                <Text
+                  size="body-sm"
+                  className="DocEditor__scheduledErrorNotice__message wrap-anywhere font-mono text-xs"
+                >
+                  {directError.message}
+                </Text>
+                <Text size="body-sm" color="gray">
+                  {directError.failedAt
+                    ? `Failed ${formatDateTime(directError.failedAt)}. `
+                    : ''}
+                  This doc is still scheduled and will retry automatically once
+                  resolved, or you can unschedule or publish it manually.
+                </Text>
+              </div>
+            )}
+            {failedReleases.map((release) => (
+              <div
+                key={release.id}
+                className="DocEditor__scheduledErrorNotice__item flex flex-col gap-0.5"
+              >
+                <Text size="body-sm" weight="semi-bold" className="text-danger">
+                  Scheduled publish failed for release{' '}
+                  <a
+                    className="font-mono text-link hover:underline"
+                    href={`/cms/releases/${release.id}`}
+                  >
+                    {release.id}
+                  </a>{' '}
+                  ({formatDateTime(release.scheduledAt!)}
+                  {release.scheduledBy ? ` by ${release.scheduledBy}` : ''})
+                </Text>
+                <Text
+                  size="body-sm"
+                  className="DocEditor__scheduledErrorNotice__message wrap-anywhere font-mono text-xs"
+                >
+                  {release.scheduledPublishError!.message}
+                </Text>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {hasUpcoming && (
+        <div className="DocEditor__scheduledNotice flex items-start gap-2 text-pretty rounded-md border border-warning-line bg-warning-soft px-3 py-2.5">
+          <IconAlarm
+            size={16}
+            className="DocEditor__scheduledNotice__icon mt-0.5 shrink-0"
+            aria-hidden="true"
+          />
+          <div className="DocEditor__scheduledNotice__body flex flex-col gap-1">
+            {isDirectlyScheduled && (
+              <Text size="body-sm">
+                Scheduled to publish {formatDateTime(sys!.scheduledAt!)} by{' '}
+                {sys!.scheduledBy}. Any edits saved to this draft before then
+                will be included in the scheduled publish.
+              </Text>
+            )}
+            {upcomingReleases.map((release) => (
+              <Text key={release.id} size="body-sm">
+                Scheduled to publish in release{' '}
+                <a
+                  className="font-mono text-link hover:underline"
+                  href={`/cms/releases/${release.id}`}
+                >
+                  {release.id}
+                </a>{' '}
+                ({formatDateTime(release.scheduledAt!)}
+                {release.scheduledBy ? ` by ${release.scheduledBy}` : ''}). Any
+                edits saved to this draft before then will be included when the
+                release publishes.
+              </Text>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
   );
 };
 

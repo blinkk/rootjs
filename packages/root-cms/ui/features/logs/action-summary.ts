@@ -138,6 +138,10 @@ const ACTION_PHRASES: Record<
     verb: 'published doc',
     tail: ' on schedule',
   }),
+  'doc.scheduled_publish_failed': () => ({
+    subject: 'Scheduled job',
+    verb: 'failed to publish doc',
+  }),
   'doc.unarchive': 'unarchived doc',
   'doc.unlink_sheet': 'unlinked the Google Sheet from',
   'doc.unlock_publishing': 'unlocked publishing on',
@@ -154,6 +158,10 @@ const ACTION_PHRASES: Record<
   'release.scheduled_publish': () => ({
     verb: 'published release',
     tail: ' on schedule',
+  }),
+  'release.scheduled_publish_failed': () => ({
+    subject: 'Scheduled job',
+    verb: 'failed to publish release',
   }),
   'release.unarchive': 'unarchived release',
   'release.unschedule': 'unscheduled release',
@@ -276,6 +284,7 @@ const DETAIL_LABELS: Record<string, string> = {
   content: 'comment',
   mentions: 'mentions',
   reason: 'reason',
+  error: 'error',
   scheduledAt: 'publishDate',
   until: 'lockedUntil',
   versionModifiedAt: 'versionFrom',
@@ -394,7 +403,7 @@ export function getActionDetails(action: Action): ActionDetail[] {
     details.push({
       label,
       value: formatDetailValue(key, value),
-      warning: key === 'overwritten',
+      warning: key === 'overwritten' || key === 'error',
     });
   });
 

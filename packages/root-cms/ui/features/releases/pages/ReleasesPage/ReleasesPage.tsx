@@ -1,4 +1,5 @@
 import {
+  IconAlertTriangle,
   IconCalendarTime,
   IconDatabase,
   IconFilePlus,
@@ -282,6 +283,22 @@ ReleasesPage.ReleaseCell = (props: {release: Release}) => {
           {release.description}
         </div>
       )}
+      {release.scheduledAt && release.scheduledPublishError && (
+        <div
+          className="ReleasesPage__releaseError mt-1 flex max-w-150 items-start gap-1 text-xs text-danger"
+          title={release.scheduledPublishError.message}
+        >
+          <IconAlertTriangle
+            size={13}
+            stroke={2}
+            className="ReleasesPage__releaseErrorIcon mt-0.5 shrink-0"
+            aria-hidden="true"
+          />
+          <span className="ReleasesPage__releaseErrorText line-clamp-2 wrap-anywhere">
+            {release.scheduledPublishError.message}
+          </span>
+        </div>
+      )}
     </a>
   );
 };
@@ -293,6 +310,8 @@ interface ReleaseActivity {
   by?: string;
   /** Whether `at` is a future time, e.g. when a release is scheduled for. */
   upcoming?: boolean;
+  /** Whether the activity represents an error state. */
+  error?: boolean;
 }
 
 /**
@@ -303,6 +322,18 @@ interface ReleaseActivity {
 function getLastActivity(release: Release): ReleaseActivity | null {
   if (testTimestamp(release.archivedAt)) {
     return {label: 'Archived', at: release.archivedAt, by: release.archivedBy};
+  }
+  if (
+    testTimestamp(release.scheduledAt) &&
+    release.scheduledPublishError &&
+    testTimestamp(release.scheduledPublishError.failedAt)
+  ) {
+    return {
+      label: 'Publish failed',
+      at: release.scheduledPublishError.failedAt,
+      by: release.scheduledBy,
+      error: true,
+    };
   }
   if (testTimestamp(release.scheduledAt)) {
     return {
@@ -346,7 +377,12 @@ ReleasesPage.LastActivityCell = (props: {release: Release}) => {
             email={activity.by}
           />
         )}
-        <div className="ReleasesPage__activityAction whitespace-nowrap text-sm text-muted">
+        <div
+          className={cn(
+            'ReleasesPage__activityAction whitespace-nowrap text-sm',
+            activity.error ? 'text-danger' : 'text-muted'
+          )}
+        >
           {activity.label}
           {activity.upcoming ? (
             ` for ${formatDateTime(activity.at)}`
