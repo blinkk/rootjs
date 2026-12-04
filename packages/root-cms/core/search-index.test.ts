@@ -153,6 +153,36 @@ describe('MiniSearch round-trip with extracted records', () => {
     const top = all[0];
     expect(top.deepKey).toBe('fields.title');
   });
+
+  it('disables autoVacuum so discard and add mutations do not race with vacuum()', async () => {
+    const opts = SearchIndexService.getMiniSearchOptions();
+    expect(opts.autoVacuum).toBe(false);
+
+    const initial = new MiniSearch(opts);
+    // Unsplit root key 'zebra1234' sits at index 0 of root.keys() (visited last).
+    initial.add({id: 'doc-0', text: 'zebra1234', fieldLabel: 'Title'});
+    // >1000 terms so performVacuuming() would yield at batchSize=1000 before
+    // reaching 'zebra1234'.
+    for (let i = 1; i < 1500; i++) {
+      initial.add({id: `doc-${i}`, text: `word${i}`, fieldLabel: 'Title'});
+    }
+
+    // Round-trip through JSON as incrementalRebuild() does.
+    const index = MiniSearch.loadJSON(JSON.stringify(initial.toJSON()), opts);
+
+    // Cross MiniSearch's default autoVacuum threshold (minDirtCount=20,
+    // minDirtFactor=0.1).
+    const idsToDiscard = Array.from({length: 199}, (_, i) => `doc-${i + 1}`);
+    index.discardAll(idsToDiscard);
+    expect(index.isVacuuming).toBe(false);
+
+    // Split 'zebra1234' in the radix tree while a background auto-vacuum would
+    // have been paused, then run the explicit vacuum().
+    index.addAll([{id: 'doc-new', text: 'zebra9999', fieldLabel: 'Title'}]);
+    await expect(index.vacuum()).resolves.toBeUndefined();
+    expect(index.dirtCount).toBe(0);
+    expect(index.search('zebra9999')).toHaveLength(1);
+  });
 });
 
 describe('chunkByUtf8Bytes', () => {
