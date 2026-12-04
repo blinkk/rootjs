@@ -628,6 +628,7 @@ describe('cmsScheduleDoc', () => {
       }
     );
 
+    mocks.deleteField.mockReturnValue('DELETE_FIELD');
     const scheduledMillis = 1_900_000_000_000;
     await cmsScheduleDoc('pages/foo', scheduledMillis, {
       publishMessage: 'Launch update',
@@ -640,6 +641,7 @@ describe('cmsScheduleDoc', () => {
           toMillis: expect.any(Function),
         }),
         'sys.scheduledBy': 'editor@example.com',
+        'sys.scheduledPublishError': 'DELETE_FIELD',
       }
     );
     expect(transaction.set).toHaveBeenCalledWith(

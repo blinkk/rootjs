@@ -1,3 +1,4 @@
+import {IconAlertTriangle} from '@tabler/icons-preact';
 import {ComponentChildren, FunctionComponent, JSX, Ref} from 'preact';
 import {forwardRef} from 'preact/compat';
 import {useState} from 'preact/hooks';
@@ -10,7 +11,11 @@ import {Release} from '../../../releases/release.js';
 import {usePendingReleases} from '../../../releases/usePendingReleases.js';
 import {UserActionTooltip} from '../../../users/UserActionTooltip/UserActionTooltip.js';
 import {UserAvatar} from '../../../users/UserAvatar/UserAvatar.js';
-import {CMSDoc, testPublishingLocked} from '../../doc.js';
+import {
+  CMSDoc,
+  type ScheduledPublishError,
+  testPublishingLocked,
+} from '../../doc.js';
 import {useCompareDraftModal} from '../CompareDraftModal/useCompareDraftModal.js';
 import {useVersionHistoryModal} from '../VersionHistoryModal/useVersionHistoryModal.js';
 
@@ -18,16 +23,20 @@ export type StatusTone =
   | 'draft'
   | 'published'
   | 'scheduled'
+  | 'error'
   | 'locked'
   | 'archived'
   | 'release'
   | 'rolledBack';
 
 /**
- * The `Badge` gradient for each tone (the `--cms-gradient-*` theme tokens,
- * which match the original Mantine badge colors).
+ * The `Badge` gradient for each gradient-backed tone (the `--cms-gradient-*`
+ * theme tokens, which match the original Mantine badge colors).
  */
-export const TONE_GRADIENTS: Record<StatusTone, BadgeGradient> = {
+export const TONE_GRADIENTS: Record<
+  Exclude<StatusTone, 'error'>,
+  BadgeGradient
+> = {
   draft: 'blue',
   published: 'green',
   scheduled: 'pink',
@@ -68,13 +77,15 @@ export const StatusBadge = forwardRef<
 >((props, ref) => {
   const {tone, children, className, leftSection, component, ...rest} = props;
   void component;
+  const isError = tone === 'error';
   return (
     <Badge
       {...(rest as any)}
       ref={ref}
       size="xs"
-      variant="gradient"
-      gradient={TONE_GRADIENTS[tone]}
+      variant={isError ? 'filled' : 'gradient'}
+      tone={isError ? 'danger' : undefined}
+      gradient={isError ? undefined : TONE_GRADIENTS[tone]}
       icon={leftSection}
       className={cn(
         'DocStatusBadges__badge',
@@ -177,14 +188,33 @@ export function DocStatusBadges(props: DocStatusBadgesProps) {
           </StatusBadge>
         </UserActionTooltip>
       )}
-      {!!sys.scheduledAt && (
-        <UserActionTooltip
-          message={`Scheduled ${formatDateTime(sys.scheduledAt)}`}
-          user={sys.scheduledBy}
-        >
-          <StatusBadge tone="scheduled">Scheduled</StatusBadge>
-        </UserActionTooltip>
-      )}
+      {!!sys.scheduledAt &&
+        (sys.scheduledPublishError ? (
+          <Tooltip
+            classNames={{tooltip: 'max-w-75'}}
+            label={
+              <ScheduledPublishErrorTooltip
+                scheduledAt={sys.scheduledAt}
+                scheduledBy={sys.scheduledBy}
+                error={sys.scheduledPublishError}
+              />
+            }
+          >
+            <StatusBadge
+              tone="error"
+              leftSection={<IconAlertTriangle size={12} stroke={2.25} />}
+            >
+              Publish failed
+            </StatusBadge>
+          </Tooltip>
+        ) : (
+          <UserActionTooltip
+            message={`Scheduled ${formatDateTime(sys.scheduledAt)}`}
+            user={sys.scheduledBy}
+          >
+            <StatusBadge tone="scheduled">Scheduled</StatusBadge>
+          </UserActionTooltip>
+        ))}
       {!props.hideReleases && <ReleaseBadges docId={props.docId || doc.id} />}
       {testPublishingLocked(doc) && (
         <Tooltip label={<PublishingLockTooltip doc={doc} />}>
@@ -204,6 +234,43 @@ export function DocStatusBadges(props: DocStatusBadgesProps) {
         >
           <StatusBadge tone="archived">Archived</StatusBadge>
         </UserActionTooltip>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Structured tooltip content for a failed scheduled publish on a doc or
+ * release, showing when it failed, when it was scheduled, and the reason.
+ */
+export function ScheduledPublishErrorTooltip(props: {
+  scheduledAt?: unknown;
+  scheduledBy?: string;
+  error: ScheduledPublishError;
+}) {
+  const {scheduledAt, scheduledBy, error} = props;
+  return (
+    <div className="DocStatusBadges__scheduleErrorTooltip flex flex-col gap-0.5 text-left">
+      <div className="DocStatusBadges__scheduleErrorTooltip__line font-semibold leading-snug">
+        Scheduled publish failed
+        {error.failedAt ? ` ${formatTimeAgo(error.failedAt)}` : ''}
+      </div>
+      {Boolean(scheduledAt) && (
+        <div className="DocStatusBadges__scheduleErrorTooltip__line leading-snug">
+          Scheduled {formatDateTime(scheduledAt)}
+          {scheduledBy ? ` by ${scheduledBy}` : ''}
+        </div>
+      )}
+      {error.message && (
+        <>
+          <div className="DocStatusBadges__scheduleErrorTooltip__divider my-1 h-px bg-on-tooltip opacity-30" />
+          <div className="DocStatusBadges__scheduleErrorTooltip__line leading-snug">
+            Reason:
+          </div>
+          <div className="DocStatusBadges__scheduleErrorTooltip__reason whitespace-pre-line wrap-anywhere leading-snug">
+            {error.message}
+          </div>
+        </>
       )}
     </div>
   );

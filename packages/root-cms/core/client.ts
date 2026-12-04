@@ -144,6 +144,14 @@ export interface GsheetAuthInfo {
   source: 'adc' | 'gcloud' | 'app-credential';
 }
 
+/** Error recorded when a scheduled publish fails for a doc or release. */
+export interface ScheduledPublishError {
+  /** Human-readable reason why the scheduled publish failed. */
+  message: string;
+  /** Timestamp of when the failure was recorded. */
+  failedAt: Timestamp;
+}
+
 export interface Doc<Fields = any> {
   /** The id of the doc, e.g. "Pages/foo-bar". */
   id: string;
@@ -181,6 +189,8 @@ export interface Doc<Fields = any> {
     /** Set when the doc is scheduled to be published in the future. */
     scheduledAt?: Timestamp;
     scheduledBy?: string;
+    /** Set when a scheduled publish attempt for this doc fails. */
+    scheduledPublishError?: ScheduledPublishError;
     /** Set when the doc is archived. Archived docs can't be published. */
     archivedAt?: Timestamp;
     archivedBy?: string;
@@ -380,6 +390,8 @@ export interface Release {
   createdBy?: string;
   scheduledAt?: Timestamp;
   scheduledBy?: string;
+  /** Set when a scheduled publish attempt for this release fails. */
+  scheduledPublishError?: ScheduledPublishError;
   publishedAt?: Timestamp;
   publishedBy?: string;
   /**
@@ -1637,7 +1649,12 @@ export class RootCMSClient {
     // docs are archived.
     for (const doc of docs) {
       if (this.testPublishingLocked(doc)) {
-        throw new Error(`publishing is locked for doc: ${doc.id}`);
+        const reason = doc.sys?.publishingLocked?.reason;
+        throw new Error(
+          reason
+            ? `publishing is locked for doc: ${doc.id} (${reason})`
+            : `publishing is locked for doc: ${doc.id}`
+        );
       }
       if (doc.sys?.archivedAt) {
         throw new Error(`cannot publish archived doc: ${doc.id}`);
@@ -1688,6 +1705,7 @@ export class RootCMSClient {
       const publishedSys = {...(sys || {})};
       delete publishedSys.scheduledAt;
       delete publishedSys.scheduledBy;
+      delete publishedSys.scheduledPublishError;
       const draftRef = this.db.doc(
         `${projectCollectionsPath}/${collection}/Drafts/${slug}`
       );
@@ -1744,11 +1762,13 @@ export class RootCMSClient {
           batch.set(publishedRef, publishedData);
           // Remove scheduled doc, if any.
           batch.delete(scheduledRef);
-          // Update the draft doc to remove `scheduledAt` and `scheduledBy`
-          // fields and update the `publishedAt` and `publishedBy` fields.
+          // Update the draft doc to remove `scheduledAt`, `scheduledBy`, and
+          // `scheduledPublishError` fields and update the `publishedAt` and
+          // `publishedBy` fields.
           batch.update(draftRef, {
             'sys.scheduledAt': FieldValue.delete(),
             'sys.scheduledBy': FieldValue.delete(),
+            'sys.scheduledPublishError': FieldValue.delete(),
             'sys.firstPublishedAt': firstPublishedAt,
             'sys.firstPublishedBy': firstPublishedBy,
             'sys.publishedAt': FieldValue.serverTimestamp(),
@@ -1893,6 +1913,7 @@ export class RootCMSClient {
             'sys.firstPublishedBy': FieldValue.delete(),
             'sys.scheduledAt': FieldValue.delete(),
             'sys.scheduledBy': FieldValue.delete(),
+            'sys.scheduledPublishError': FieldValue.delete(),
           });
           // Delete the scheduled doc, if any.
           batch.delete(scheduledRef);
@@ -1987,24 +2008,40 @@ export class RootCMSClient {
       )
     );
     const docs: Array<(typeof dueDocs)[number] & {draft: Doc}> = [];
-    dueDocs.forEach((doc, i) => {
+    for (let i = 0; i < dueDocs.length; i++) {
+      const doc = dueDocs[i];
       const draft = draftSnapshots[i].data() as Doc | undefined;
       if (!draft) {
         console.warn(`skipping scheduled doc ${doc.id}: draft does not exist`);
-        return;
+        continue;
       }
+      const draftRef = this.db.doc(
+        `${projectCollectionsPath}/${doc.collection}/Drafts/${doc.slug}`
+      );
       if (draft.sys?.archivedAt) {
         console.warn(`skipping scheduled doc ${doc.id}: doc is archived`);
-        return;
+        await this.recordDocScheduledPublishError(
+          draftRef,
+          doc.id,
+          draft.sys.scheduledPublishError?.message,
+          'Cannot publish archived doc.'
+        );
+        continue;
       }
       // Locked docs remain scheduled and are published on a later run, once
       // the lock is removed or expires.
       if (this.testPublishingLocked(draft)) {
         console.warn(`skipping scheduled doc ${doc.id}: publishing is locked`);
-        return;
+        await this.recordDocScheduledPublishError(
+          draftRef,
+          doc.id,
+          draft.sys.scheduledPublishError?.message,
+          formatPublishingLockError(draft)
+        );
+        continue;
       }
       docs.push({...doc, draft});
-    });
+    }
 
     if (docs.length === 0) {
       console.log('no docs to schedule');
@@ -2025,20 +2062,11 @@ export class RootCMSClient {
       );
     }
 
-    // If the dependency graph is enabled, build the published-mode edge updates
-    // to commit after the doc publish batches using each doc's current draft
-    // fields.
-    const depGraphOps = await this.buildDependencyGraphPublishOps(
-      docs.map((doc) => ({
-        collection: doc.collection || '',
-        slug: doc.slug || '',
-        fields: doc.draft.fields,
-      }))
-    );
-
-    const batchWriter = new AdminBatchWriter(this.db);
     const versionTags = ['published'];
-    const publishedDocs: any[] = [];
+    const publishedDocs: Array<(typeof docs)[number]> = [];
+    const errors: Array<{id: string; message: string}> = [];
+    // Publish each due doc independently so one failing doc doesn't block
+    // other scheduled docs from going live.
     for (const doc of docs) {
       const {id, collection, slug, data, draft} = doc;
       const draftRef = this.db.doc(
@@ -2055,6 +2083,7 @@ export class RootCMSClient {
       const sys = {...(draft.sys || {})};
       delete sys.scheduledAt;
       delete sys.scheduledBy;
+      delete sys.scheduledPublishError;
 
       // Only update `firstPublished` if it doesn't already exist.
       const firstPublishedAt =
@@ -2102,11 +2131,13 @@ export class RootCMSClient {
           batch.set(publishedRef, publishedData);
           // Remove the schedule record.
           batch.delete(scheduledRef);
-          // Update the draft doc to remove `scheduledAt` and `scheduledBy`
-          // fields and update the `publishedAt` and `publishedBy` fields.
+          // Update the draft doc to remove `scheduledAt`, `scheduledBy`, and
+          // `scheduledPublishError` fields and update the `publishedAt` and
+          // `publishedBy` fields.
           batch.update(draftRef, {
             'sys.scheduledAt': FieldValue.delete(),
             'sys.scheduledBy': FieldValue.delete(),
+            'sys.scheduledPublishError': FieldValue.delete(),
             'sys.firstPublishedAt': firstPublishedAt,
             'sys.firstPublishedBy': firstPublishedBy,
             'sys.publishedAt': FieldValue.serverTimestamp(),
@@ -2132,25 +2163,88 @@ export class RootCMSClient {
         }
       }
 
-      await batchWriter.addAtomicGroups(groups);
-      publishedDocs.push(doc);
+      try {
+        const batchWriter = new AdminBatchWriter(this.db);
+        await batchWriter.addAtomicGroups(groups);
+        await batchWriter.flush();
+        publishedDocs.push(doc);
+      } catch (err) {
+        const message = formatScheduledPublishError(err);
+        console.error(`failed to publish scheduled doc ${id}:`, String(err));
+        await this.recordDocScheduledPublishError(
+          draftRef,
+          id,
+          draft.sys?.scheduledPublishError?.message,
+          message
+        );
+        errors.push({id, message});
+      }
     }
 
-    await batchWriter.flush();
-    await this.commitDependencyGraphOps(depGraphOps);
-    await clearReadCaches();
-    console.log(`published ${publishedDocs.length} docs!`);
+    if (publishedDocs.length > 0) {
+      // If the dependency graph is enabled, build and commit the
+      // published-mode edge updates for the docs that published.
+      const depGraphOps = await this.buildDependencyGraphPublishOps(
+        publishedDocs.map((doc) => ({
+          collection: doc.collection || '',
+          slug: doc.slug || '',
+          fields: doc.draft.fields,
+        }))
+      );
+      await this.commitDependencyGraphOps(depGraphOps);
+      await clearReadCaches();
+      console.log(`published ${publishedDocs.length} docs!`);
 
-    // Log an action for each published doc.
-    for (const doc of publishedDocs) {
-      const scheduledBy = doc.data?.sys?.scheduledBy || 'system';
-      await this.logAction('doc.scheduled_publish', {
-        by: scheduledBy,
-        metadata: {docId: doc.id},
-      });
+      // Log an action for each published doc.
+      for (const doc of publishedDocs) {
+        const scheduledBy = doc.data?.sys?.scheduledBy || 'system';
+        await this.logAction('doc.scheduled_publish', {
+          by: scheduledBy,
+          metadata: {docId: doc.id},
+        });
+      }
+    }
+
+    if (errors.length > 0) {
+      throw new Error(
+        `failed to publish ${errors.length} scheduled doc(s): ${formatBatchErrorSummary(errors)}`
+      );
     }
 
     return publishedDocs;
+  }
+
+  /**
+   * Records a scheduled publish failure on a draft doc so users see why it
+   * failed in the CMS UI. Best-effort and deduplicated by message so repeated
+   * cron ticks don't rewrite the doc or spam the action log.
+   */
+  private async recordDocScheduledPublishError(
+    draftRef: DocumentReference,
+    docId: string,
+    previousMessage: string | undefined,
+    message: string
+  ) {
+    if (previousMessage === message) {
+      return;
+    }
+    try {
+      await draftRef.update({
+        'sys.scheduledPublishError': {
+          message,
+          failedAt: Timestamp.now(),
+        },
+      });
+      await this.logAction('doc.scheduled_publish_failed', {
+        by: 'cron',
+        metadata: {docId, error: message},
+      });
+    } catch (recordErr) {
+      console.error(
+        `failed to record scheduled publish error for doc ${docId}:`,
+        recordErr
+      );
+    }
   }
 
   private getAssetLibrary(): AssetLibrary {
@@ -2290,11 +2384,17 @@ export class RootCMSClient {
       .where('scheduledAt', '<=', Timestamp.fromMillis(now));
     const querySnapshot = await query.get();
 
-    const errors: unknown[] = [];
+    const errors: Array<{id: string; message: string}> = [];
     for (const snapshot of querySnapshot.docs) {
       const release = snapshot.data() as Release;
       if (release.archivedAt) {
         console.warn(`skipping scheduled release ${release.id}: archived`);
+        await this.recordReleaseScheduledPublishError(
+          snapshot.ref,
+          release.id,
+          release.scheduledPublishError?.message,
+          'Cannot publish archived release.'
+        );
         continue;
       }
       // Publish each release independently so that one failing release (e.g.
@@ -2302,16 +2402,56 @@ export class RootCMSClient {
       try {
         await this.publishScheduledRelease(snapshot.ref, release);
       } catch (err) {
+        const message = formatScheduledPublishError(err);
         console.error(
           `failed to publish scheduled release ${release.id}:`,
           String(err)
         );
-        errors.push(err);
+        await this.recordReleaseScheduledPublishError(
+          snapshot.ref,
+          release.id,
+          release.scheduledPublishError?.message,
+          message
+        );
+        errors.push({id: release.id, message});
       }
     }
     if (errors.length > 0) {
       throw new Error(
-        `failed to publish ${errors.length} scheduled release(s)`
+        `failed to publish ${errors.length} scheduled release(s): ${formatBatchErrorSummary(errors)}`
+      );
+    }
+  }
+
+  /**
+   * Records a scheduled publish failure on a release doc so users see why it
+   * failed in the CMS UI. Best-effort and deduplicated by message so repeated
+   * cron ticks don't rewrite the release or spam the action log.
+   */
+  private async recordReleaseScheduledPublishError(
+    releaseRef: DocumentReference,
+    releaseId: string,
+    previousMessage: string | undefined,
+    message: string
+  ) {
+    if (previousMessage === message) {
+      return;
+    }
+    try {
+      await releaseRef.update({
+        scheduledPublishError: {
+          message,
+          failedAt: Timestamp.now(),
+        },
+      });
+      await this.logAction('release.scheduled_publish_failed', {
+        by: 'cron',
+        metadata: {releaseId, error: message},
+      });
+    } catch (recordErr) {
+      console.error(
+        `failed to record scheduled publish error for release ${releaseId}:`,
+        recordErr
       );
     }
   }
@@ -2352,6 +2492,7 @@ export class RootCMSClient {
       publishedBy: publishedBy,
       scheduledAt: FieldValue.delete(),
       scheduledBy: FieldValue.delete(),
+      scheduledPublishError: FieldValue.delete(),
       rolledBackAt: FieldValue.delete(),
       rolledBackBy: FieldValue.delete(),
     });
@@ -5109,4 +5250,33 @@ export class BatchResponse {
     }
     return Object.fromEntries(entries);
   }
+}
+
+const MAX_SCHEDULED_PUBLISH_ERROR_LENGTH = 2000;
+
+/** Extracts a bounded error message from an unknown thrown value. */
+function formatScheduledPublishError(err: unknown): string {
+  const raw = String((err as Error)?.message || err || 'Unknown error').trim();
+  return (raw || 'Unknown error').slice(0, MAX_SCHEDULED_PUBLISH_ERROR_LENGTH);
+}
+
+/** Formats a user-facing reason when a scheduled doc is blocked by a lock. */
+function formatPublishingLockError(doc: Doc): string {
+  const lock = doc.sys?.publishingLocked;
+  if (!lock) {
+    return 'Publishing is locked.';
+  }
+  const by = lock.lockedBy ? ` by ${lock.lockedBy}` : '';
+  const reason = lock.reason ? `: ${lock.reason}` : '.';
+  return `Publishing is locked${by}${reason}`.slice(
+    0,
+    MAX_SCHEDULED_PUBLISH_ERROR_LENGTH
+  );
+}
+
+/** Formats per-item errors into a concise summary for cron error reporting. */
+function formatBatchErrorSummary(
+  errors: Array<{id: string; message: string}>
+): string {
+  return errors.map((e) => `${e.id} (${e.message})`).join('; ');
 }

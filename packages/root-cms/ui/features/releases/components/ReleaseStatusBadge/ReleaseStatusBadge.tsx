@@ -1,3 +1,4 @@
+import {IconAlertTriangle} from '@tabler/icons-preact';
 import {ComponentChildren} from 'preact';
 import {Tooltip} from '../../../../primitives/Tooltip/Tooltip.js';
 import {
@@ -5,7 +6,10 @@ import {
   formatTimeAgo,
   timestampToMillis,
 } from '../../../../utils/time.js';
-import {StatusBadge} from '../../../documents/components/DocStatusBadges/DocStatusBadges.js';
+import {
+  ScheduledPublishErrorTooltip,
+  StatusBadge,
+} from '../../../documents/components/DocStatusBadges/DocStatusBadges.js';
 import {Release} from '../../release.js';
 
 export interface ReleaseStatusBadgeProps {
@@ -26,6 +30,28 @@ export function ReleaseStatusBadge(props: ReleaseStatusBadgeProps) {
     );
   }
   if (timestampToMillis(release.scheduledAt) > 0) {
+    if (release.scheduledPublishError) {
+      return (
+        <Tooltip
+          label={
+            <ScheduledPublishErrorTooltip
+              scheduledAt={release.scheduledAt}
+              scheduledBy={release.scheduledBy}
+              error={release.scheduledPublishError}
+            />
+          }
+          className="ReleaseStatusBadge"
+          classNames={{tooltip: 'max-w-75'}}
+        >
+          <StatusBadge
+            tone="error"
+            leftSection={<IconAlertTriangle size={12} stroke={2.25} />}
+          >
+            Publish failed
+          </StatusBadge>
+        </Tooltip>
+      );
+    }
     return (
       <StatusTooltip
         label={`Scheduled ${formatDateTime(release.scheduledAt)} by ${

@@ -48,6 +48,14 @@ import {
 } from '../translations/translations-manager.js';
 import {removeDocFromCache, removeDocsFromCache} from './doc-cache.js';
 
+/** Error recorded when a scheduled publish fails for a doc or release. */
+export interface ScheduledPublishError {
+  /** Human-readable reason why the scheduled publish failed. */
+  message: string;
+  /** Timestamp of when the failure was recorded. */
+  failedAt: Timestamp;
+}
+
 export interface CMSDoc {
   id: string;
   collection: string;
@@ -59,6 +67,8 @@ export interface CMSDoc {
     modifiedBy: string;
     scheduledAt?: Timestamp;
     scheduledBy?: string;
+    /** Set when a scheduled publish attempt for this doc fails. */
+    scheduledPublishError?: ScheduledPublishError;
     firstPublishedAt?: Timestamp;
     firstPublishedBy?: string;
     publishedAt?: Timestamp;
@@ -357,6 +367,7 @@ function buildPublishedDocOps(
   // Remove the "scheduled" values if they exist.
   delete sys.scheduledAt;
   delete sys.scheduledBy;
+  delete sys.scheduledPublishError;
 
   const versionRef = doc(
     db,
@@ -480,6 +491,7 @@ export async function cmsScheduleDoc(
     transaction.update(draftDocRef, {
       'sys.scheduledAt': scheduledAt,
       'sys.scheduledBy': scheduledBy,
+      'sys.scheduledPublishError': deleteField(),
     });
     // Store scheduling metadata (without snapshotting the draft fields) so the
     // cron job can discover due docs via a `Scheduled` collectionGroup query
@@ -561,6 +573,7 @@ export async function cmsUnpublishDoc(docId: string) {
     // below.
     'sys.scheduledAt': deleteField(),
     'sys.scheduledBy': deleteField(),
+    'sys.scheduledPublishError': deleteField(),
   });
   // Delete the "scheduled" doc.
   batch.delete(scheduledDocRef);
@@ -660,6 +673,7 @@ export async function cmsUnscheduleDoc(docId: string) {
   batch.update(draftDocRef, {
     'sys.scheduledAt': deleteField(),
     'sys.scheduledBy': deleteField(),
+    'sys.scheduledPublishError': deleteField(),
   });
   // Delete the "scheduled" doc.
   batch.delete(scheduledDocRef);
@@ -730,6 +744,7 @@ export async function cmsArchiveDoc(docId: string) {
     'sys.archivedBy': window.firebase.user.email,
     'sys.scheduledAt': deleteField(),
     'sys.scheduledBy': deleteField(),
+    'sys.scheduledPublishError': deleteField(),
   });
   if (scheduledSnap.exists()) {
     batch.delete(scheduledDocRef);

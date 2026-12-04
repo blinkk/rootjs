@@ -197,7 +197,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
       expect(scheduledDoc.exists).toBe(false);
     });
 
-    it('publishScheduledDocs() skips locked and archived docs', async () => {
+    it('publishScheduledDocs() skips locked and archived docs and records errors', async () => {
       const projectId = 'scheduled-locked-test';
       const client = createTestClient(db, projectId);
       await seedScheduledDoc(db, projectId, 'locked', {
@@ -227,15 +227,64 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
           .get();
         expect(publishedDoc.exists).toBe(false);
       }
-      // The locked doc remains scheduled so that it is published once the
-      // lock is removed.
+      // The locked doc remains scheduled and records why publishing failed.
       const lockedScheduled = await db
         .doc(`${collectionPath}/Scheduled/locked`)
         .get();
       expect(lockedScheduled.exists).toBe(true);
+      const lockedDraft = (
+        await db.doc(`${collectionPath}/Drafts/locked`).get()
+      ).data()!;
+      expect(lockedDraft.sys.scheduledPublishError?.message).toBe(
+        'Publishing is locked by locker@example.com: embargo'
+      );
+      expect(lockedDraft.sys.scheduledPublishError?.failedAt).toBeDefined();
+      const firstFailedAt =
+        lockedDraft.sys.scheduledPublishError.failedAt.toMillis();
+
+      const archivedDraft = (
+        await db.doc(`${collectionPath}/Drafts/archived`).get()
+      ).data()!;
+      expect(archivedDraft.sys.scheduledPublishError?.message).toBe(
+        'Cannot publish archived doc.'
+      );
+
+      // Re-running with the same error does not rewrite the error or spam the
+      // action log.
+      await client.publishScheduledDocs();
+      const lockedDraftAfterRetry = (
+        await db.doc(`${collectionPath}/Drafts/locked`).get()
+      ).data()!;
+      expect(
+        lockedDraftAfterRetry.sys.scheduledPublishError.failedAt.toMillis()
+      ).toBe(firstFailedAt);
+      const failureActions = (
+        await db
+          .collection(`Projects/${projectId}/ActionLogs`)
+          .where('action', '==', 'doc.scheduled_publish_failed')
+          .get()
+      ).docs.map((d) => d.data().metadata?.docId);
+      expect(failureActions.sort()).toEqual(['pages/archived', 'pages/locked']);
+
+      // Once the lock is removed, the doc publishes and clears the error.
+      await db.doc(`${collectionPath}/Drafts/locked`).update({
+        'sys.publishingLocked': null,
+      });
+      const publishedAfterUnlock = await client.publishScheduledDocs();
+      expect(publishedAfterUnlock.map((doc) => doc.id)).toEqual([
+        'pages/locked',
+      ]);
+      const unlockedDraft = (
+        await db.doc(`${collectionPath}/Drafts/locked`).get()
+      ).data()!;
+      expect(unlockedDraft.sys.scheduledPublishError).toBeUndefined();
+      const unlockedPublished = (
+        await db.doc(`${collectionPath}/Published/locked`).get()
+      ).data()!;
+      expect(unlockedPublished.sys.scheduledPublishError).toBeUndefined();
     });
 
-    it('publishScheduledReleases() skips archived releases and isolates failures', async () => {
+    it('publishScheduledReleases() skips archived releases, isolates failures, and records errors', async () => {
       const projectId = 'scheduled-releases-test';
       const client = createTestClient(db, projectId);
       const collectionPath = `Projects/${projectId}/Collections/pages`;
@@ -283,9 +332,10 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
         });
       }
 
-      // The locked release fails, but the other release is still published.
+      // The locked release fails with the specific release and doc reason,
+      // while the other release is still published.
       await expect(client.publishScheduledReleases()).rejects.toThrow(
-        'failed to publish 1 scheduled release(s)'
+        'failed to publish 1 scheduled release(s): locked (publishing is locked for doc: pages/b (embargo))'
       );
 
       const exists = async (slug: string) =>
@@ -299,6 +349,45 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
       ).data()!;
       expect(lockedRelease.scheduledAt).toBeDefined();
       expect(lockedRelease.publishedAt).toBeUndefined();
+      expect(lockedRelease.scheduledPublishError?.message).toBe(
+        'publishing is locked for doc: pages/b (embargo)'
+      );
+      expect(lockedRelease.scheduledPublishError?.failedAt).toBeDefined();
+      const firstFailedAt =
+        lockedRelease.scheduledPublishError.failedAt.toMillis();
+
+      // Re-running with the same error deduplicates the Firestore write and
+      // action log.
+      await expect(client.publishScheduledReleases()).rejects.toThrow(
+        'failed to publish 1 scheduled release(s)'
+      );
+      const lockedReleaseAfterRetry = (
+        await db.doc(`Projects/${projectId}/Releases/locked`).get()
+      ).data()!;
+      expect(
+        lockedReleaseAfterRetry.scheduledPublishError.failedAt.toMillis()
+      ).toBe(firstFailedAt);
+      const releaseFailureActions = (
+        await db
+          .collection(`Projects/${projectId}/ActionLogs`)
+          .where('action', '==', 'release.scheduled_publish_failed')
+          .get()
+      ).docs.map((d) => d.data().metadata?.releaseId);
+      expect(releaseFailureActions.sort()).toEqual(['archived', 'locked']);
+
+      // Once the blocking doc is unlocked, the release publishes and clears
+      // its error.
+      await db.doc(`${collectionPath}/Drafts/b`).update({
+        'sys.publishingLocked': null,
+      });
+      await client.publishScheduledReleases();
+      expect(await exists('b')).toBe(true);
+      const publishedRelease = (
+        await db.doc(`Projects/${projectId}/Releases/locked`).get()
+      ).data()!;
+      expect(publishedRelease.publishedAt).toBeDefined();
+      expect(publishedRelease.scheduledAt).toBeUndefined();
+      expect(publishedRelease.scheduledPublishError).toBeUndefined();
     });
 
     it('publishDocs() rejects archived docs', async () => {

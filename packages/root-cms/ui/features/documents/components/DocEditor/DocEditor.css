@@ -52,7 +52,8 @@
     gap: var(--cms-field-gap);
   }
 
-  .DocEditor__scheduledNotice {
+  .DocEditor__scheduledNotice,
+  .DocEditor__scheduledErrorNotice {
     margin-bottom: var(--cms-field-gap);
   }
 

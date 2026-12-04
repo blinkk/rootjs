@@ -91,14 +91,29 @@ async function runPublishScheduledDocs(rootConfig: RootConfig) {
   // Publish scheduled releases even if publishing scheduled docs fails, so a
   // bad scheduled doc doesn't block releases from going out.
   let docsError: unknown;
+  let releasesError: unknown;
   try {
     await cmsClient.publishScheduledDocs();
   } catch (err) {
     docsError = err;
   }
-  await cmsClient.publishScheduledReleases();
+  try {
+    await cmsClient.publishScheduledReleases();
+  } catch (err) {
+    releasesError = err;
+  }
+  if (docsError && releasesError) {
+    const docsMsg = String((docsError as Error)?.message || docsError);
+    const releasesMsg = String(
+      (releasesError as Error)?.message || releasesError
+    );
+    throw new Error(`${docsMsg}; ${releasesMsg}`);
+  }
   if (docsError) {
     throw docsError;
+  }
+  if (releasesError) {
+    throw releasesError;
   }
 }
 

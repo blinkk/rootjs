@@ -1,10 +1,11 @@
 import './ReleasePage.css';
 
 import {
+  IconAlertTriangle,
   IconDatabase,
   IconListSearch,
-  IconRobot,
   IconPlus,
+  IconRobot,
   IconSparkles,
 } from '@tabler/icons-preact';
 import {ComponentChildren} from 'preact';
@@ -202,6 +203,9 @@ export function ReleasePage(props: {id: string}) {
             )}
             {release && <ReleasePage.Meta release={release} />}
           </div>
+          {release?.scheduledAt && release?.scheduledPublishError && (
+            <ReleasePage.ScheduledErrorNotice release={release} />
+          )}
           <SegmentedControl
             className="ReleasePage__tabs mb-5"
             aria-label="Release views"
@@ -279,6 +283,53 @@ export function ReleasePage(props: {id: string}) {
     </Layout>
   );
 }
+
+/**
+ * Prominent banner shown when a scheduled release failed to publish, detailing
+ * the error reason and next steps.
+ */
+ReleasePage.ScheduledErrorNotice = (props: {release: Release}) => {
+  const {release} = props;
+  const error = release.scheduledPublishError;
+  if (!error) {
+    return null;
+  }
+  return (
+    <div
+      role="alert"
+      className="ReleasePage__scheduledError mb-5 flex max-w-250 items-start gap-2.5 rounded-md border border-solid border-danger-line bg-danger-soft px-3.5 py-3 text-sm text-fg"
+    >
+      <IconAlertTriangle
+        size={16}
+        stroke={1.75}
+        className="ReleasePage__scheduledError__icon mt-0.5 shrink-0 text-danger"
+        aria-hidden="true"
+      />
+      <div className="ReleasePage__scheduledError__body flex min-w-0 flex-col gap-1">
+        <div className="ReleasePage__scheduledError__title font-semibold text-danger">
+          Scheduled publish failed
+        </div>
+        <div className="ReleasePage__scheduledError__message wrap-anywhere font-mono text-xs text-fg">
+          {error.message}
+        </div>
+        <div className="ReleasePage__scheduledError__meta text-pretty text-xs text-muted">
+          {testTimestamp(release.scheduledAt) && (
+            <>
+              Scheduled for {formatDateTime(release.scheduledAt)}
+              {release.scheduledBy ? ` by ${release.scheduledBy}` : ''}
+              {testTimestamp(error.failedAt) ? ' · ' : '. '}
+            </>
+          )}
+          {testTimestamp(error.failedAt) && (
+            <>Failed {formatDateTime(error.failedAt)}. </>
+          )}
+          This release is still scheduled and will retry automatically once the
+          issue is resolved, or you can cancel the schedule.
+        </div>
+      </div>
+    </div>
+  );
+};
 
 /**
  * The line under the release's title, e.g. "Created by <avatar> Jane · 2 days
@@ -858,6 +909,12 @@ ReleasePage.Overview = (props: {
                   label="Scheduled"
                   at={release.scheduledAt}
                   by={release.scheduledBy}
+                />
+              )}
+              {release.scheduledPublishError?.failedAt && (
+                <ReleasePage.DetailsRow
+                  label="Publish failed"
+                  at={release.scheduledPublishError.failedAt}
                 />
               )}
               {release.publishedAt && (
