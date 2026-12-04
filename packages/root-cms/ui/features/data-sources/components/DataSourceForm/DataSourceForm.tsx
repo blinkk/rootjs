@@ -3,6 +3,7 @@ import {useRef, useState} from 'preact/hooks';
 import {useLocation} from 'preact-iso';
 import {isValidCronExpression} from '../../../../../core/cron-schedule.js';
 import {isSlugValid} from '../../../../../shared/slug.js';
+import {ConditionalTooltip} from '../../../../components/ConditionalTooltip/ConditionalTooltip.js';
 import {Heading} from '../../../../components/Heading/Heading.js';
 import {Text} from '../../../../components/Text/Text.js';
 import {parseSpreadsheetUrl} from '../../../../integrations/gsheets.js';
@@ -18,6 +19,7 @@ import {Textarea} from '../../../../primitives/Textarea/Textarea.js';
 import {TextInput} from '../../../../primitives/TextInput/TextInput.js';
 import {showNotification} from '../../../../primitives/Toast/toastStore.js';
 import {cn} from '../../../../utils/classes.js';
+import {useCurrentUserPermissions} from '../../../users/useCurrentUserPermissions.js';
 import {
   CronScheduleType,
   CronUnit,
@@ -54,12 +56,15 @@ export interface DataSourceFormProps {
  */
 export function DataSourceForm(props: DataSourceFormProps) {
   const {route} = useLocation();
+  const {canEdit, canPublish} = useCurrentUserPermissions();
   const formRef = useRef<HTMLFormElement>(null);
   const gapiClient = useGapiClient();
   // The form's initial values. Text fields are uncontrolled (their values are
   // read from the form on submit), so re-renders don't reset what's typed.
   const initial = props.dataSource;
   const isEdit = Boolean(initial);
+  const isAutoPublishing = Boolean(initial?.cron?.autoPublish);
+  const canSaveDataSource = canPublish || (canEdit && !isAutoPublishing);
   const cron = initial?.cron;
   const schedule = cron?.schedule || 'interval';
   const [submitting, setSubmitting] = useState(false);
@@ -477,8 +482,13 @@ export function DataSourceForm(props: DataSourceFormProps) {
             <Checkbox
               className="DataSourceForm__cronAutoPublish"
               label="Publish after each sync"
-              description="Synced data goes live without a review step."
+              description={
+                canPublish
+                  ? 'Synced data goes live without a review step.'
+                  : 'Synced data goes live without a review step (requires Editor or Admin).'
+              }
               checked={cronAutoPublish}
+              disabled={!canPublish}
               onChange={(e) => setCronAutoPublish(e.currentTarget.checked)}
             />
           </>
@@ -497,9 +507,23 @@ export function DataSourceForm(props: DataSourceFormProps) {
         <Button href={isEdit ? `/cms/data/${initial!.id}` : '/cms/data'}>
           Cancel
         </Button>
-        <Button variant="blue" type="submit" loading={submitting}>
-          {isEdit ? 'Save changes' : 'Create data source'}
-        </Button>
+        <ConditionalTooltip
+          label={
+            canEdit && isAutoPublishing
+              ? "You don't have access to edit auto-publishing data sources"
+              : "You don't have access to edit data sources"
+          }
+          condition={!canSaveDataSource}
+        >
+          <Button
+            variant="blue"
+            type="submit"
+            loading={submitting}
+            disabled={!canSaveDataSource}
+          >
+            {isEdit ? 'Save changes' : 'Create data source'}
+          </Button>
+        </ConditionalTooltip>
       </div>
     </form>
   );

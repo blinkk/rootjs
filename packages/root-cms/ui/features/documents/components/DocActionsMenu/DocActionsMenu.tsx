@@ -368,7 +368,7 @@ export function DocActionsMenu(props: DocActionsMenuProps) {
         <MenuItem
           icon={<IconPackage />}
           onClick={() => addToReleaseModal.open()}
-          disabled={!canPublish}
+          disabled={!canEdit}
         >
           Add to release
         </MenuItem>

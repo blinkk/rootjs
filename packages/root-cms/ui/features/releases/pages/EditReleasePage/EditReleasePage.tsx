@@ -24,7 +24,11 @@ export function EditReleasePage(props: {id: string}) {
   const {route} = useLocation();
   const [release, setRelease] = useState<Release | null>(null);
   const confirmAction = useConfirmAction();
-  const {canPublish, loading: rolesLoading} = useCurrentUserPermissions();
+  const {
+    canEdit,
+    canPublish,
+    loading: rolesLoading,
+  } = useCurrentUserPermissions();
 
   useEffect(() => {
     getRelease(props.id).then((release) => {
@@ -92,6 +96,8 @@ export function EditReleasePage(props: {id: string}) {
   }
 
   const archived = Boolean(release?.archivedAt);
+  const canArchiveRelease =
+    canPublish || (canEdit && !release?.scheduledAt && !release?.publishedAt);
 
   return (
     <Layout>
@@ -111,15 +117,19 @@ export function EditReleasePage(props: {id: string}) {
             </Heading>
             <div className="EditReleasePage__controls flex shrink-0 items-center">
               <ConditionalTooltip
-                label="You don't have access to archive releases"
-                condition={!canPublish}
+                label={
+                  canEdit && (release?.scheduledAt || release?.publishedAt)
+                    ? "You don't have access to archive scheduled or published releases"
+                    : "You don't have access to archive releases"
+                }
+                condition={!canArchiveRelease}
               >
                 <IconButton
                   label={archived ? 'Unarchive' : 'Archive'}
-                  tooltip={canPublish}
+                  tooltip={canArchiveRelease}
                   onClick={archived ? onUnarchiveClicked : onArchiveClicked}
                   loading={rolesLoading}
-                  disabled={!canPublish}
+                  disabled={!canArchiveRelease}
                 >
                   {archived ? (
                     <IconRestore stroke="1.5" />

@@ -49,11 +49,14 @@ export function ReleaseForm(props: ReleaseFormProps) {
   const [docIds, setDocIds] = useState<string[]>([]);
   const [dataSourceIds, setDataSourceIds] = useState<string[]>([]);
   const [isScheduledRelease, setIsScheduledRelease] = useState(false);
+  const [isPublishedRelease, setIsPublishedRelease] = useState(false);
   const [acknowledgeConflicts, setAcknowledgeConflicts] = useState(false);
   const docPickerModal = useDocPickerModal();
   const dataSourceSelectModal = useDataSourceSelectModal();
 
-  const {canPublish} = useCurrentUserPermissions();
+  const {canEdit, canPublish} = useCurrentUserPermissions();
+  const canEditRelease =
+    canPublish || (canEdit && !isScheduledRelease && !isPublishedRelease);
 
   const scheduleConflicts = useScheduleConflicts({
     docIds,
@@ -80,6 +83,7 @@ export function ReleaseForm(props: ReleaseFormProps) {
       setIsScheduledRelease(
         Boolean(release && isPendingRelease(release) && release.scheduledAt)
       );
+      setIsPublishedRelease(Boolean(release?.publishedAt));
     });
     setLoading(false);
   }
@@ -240,7 +244,7 @@ export function ReleaseForm(props: ReleaseFormProps) {
         description="Optional."
         value={description}
         onInput={(e) => setDescription(e.currentTarget.value)}
-        disabled={!canPublish}
+        disabled={!canEditRelease}
       />
       <Field
         className="ReleaseForm__input"
@@ -252,14 +256,14 @@ export function ReleaseForm(props: ReleaseFormProps) {
           <ReleaseForm.DocPreviewCards
             docIds={docIds!}
             onRemoveDoc={onRemoveDoc}
-            canEdit={canPublish}
+            canEdit={canEditRelease}
           />
         )}
         <Button
           className="ReleaseForm__selectButton mt-1.5 self-start"
           variant="primary"
           onClick={() => openDocPickerModal()}
-          disabled={!canPublish}
+          disabled={!canEditRelease}
         >
           {'Select'}
         </Button>
@@ -274,14 +278,14 @@ export function ReleaseForm(props: ReleaseFormProps) {
           <ReleaseForm.DataSourceIds
             ids={dataSourceIds}
             onRemove={onRemoveDataSource}
-            canEdit={canPublish}
+            canEdit={canEditRelease}
           />
         )}
         <Button
           className="ReleaseForm__selectButton mt-1.5 self-start"
           variant="primary"
           onClick={() => openDataSourceSelectModal()}
-          disabled={!canPublish}
+          disabled={!canEditRelease}
         >
           {'Select'}
         </Button>
@@ -298,15 +302,19 @@ export function ReleaseForm(props: ReleaseFormProps) {
       )}
       <div className="ReleaseForm__buttons mt-10 flex gap-3">
         <ConditionalTooltip
-          label="You don't have access to create or edit releases"
-          condition={!canPublish}
+          label={
+            canEdit && (isScheduledRelease || isPublishedRelease)
+              ? "You don't have access to edit scheduled or published releases"
+              : "You don't have access to create or edit releases"
+          }
+          condition={!canEditRelease}
         >
           <Button
             className="ReleaseForm__submit"
             variant="blue"
             type="submit"
             loading={submitting || scheduleConflicts.loading}
-            disabled={!canPublish || hasUnacknowledgedConflicts}
+            disabled={!canEditRelease || hasUnacknowledgedConflicts}
           >
             {props.buttonLabel || 'Save'}
           </Button>

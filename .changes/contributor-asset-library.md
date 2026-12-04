@@ -3,4 +3,4 @@ bump: minor
 packages: [root-cms]
 ---
 
-allow contributors to upload and manage files in the asset library
+allow contributors to edit assets, data sources, releases, and translations

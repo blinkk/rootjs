@@ -39,7 +39,7 @@ type ReleaseListFilter = 'active' | 'unpublished' | 'published' | 'archived';
 
 export function ReleasesPage() {
   usePageTitle('Releases');
-  const {canPublish} = useCurrentUserPermissions();
+  const {canEdit} = useCurrentUserPermissions();
 
   return (
     <Layout>
@@ -54,7 +54,7 @@ export function ReleasesPage() {
             </Text>
           </div>
         </div>
-        <ReleasesPage.ReleasesTable canPublish={canPublish} />
+        <ReleasesPage.ReleasesTable canEdit={canEdit} />
       </div>
     </Layout>
   );
@@ -92,7 +92,7 @@ function testMatchesFilter(release: Release, filter: ReleaseListFilter) {
 const CELL_CLASSES =
   'ReleasesPage__cell block p-0 md:table-cell md:border-0 md:border-b md:border-solid md:border-surface-active md:px-4 md:py-3 md:align-top md:group-last/row:border-b-0 md:group-hover/row:bg-surface-hover';
 
-ReleasesPage.ReleasesTable = (props: {canPublish: boolean}) => {
+ReleasesPage.ReleasesTable = (props: {canEdit: boolean}) => {
   const [loading, setLoading] = useState(true);
   const [tableData, setTableData] = useState<Release[]>([]);
   const [storedFilter, setFilter] = useLocalStorage<ReleaseListFilter>(
@@ -145,7 +145,7 @@ ReleasesPage.ReleasesTable = (props: {canPublish: boolean}) => {
     <div className="ReleasesPage__releases max-w-7xl">
       {loading && <Spinner size="lg" className="text-muted" />}
       {!loading && tableData.length === 0 && (
-        <ReleasesPage.EmptyState canPublish={props.canPublish} />
+        <ReleasesPage.EmptyState canEdit={props.canEdit} />
       )}
       {!loading && tableData.length > 0 && (
         <>
@@ -168,7 +168,7 @@ ReleasesPage.ReleasesTable = (props: {canPublish: boolean}) => {
               }))}
             />
             <div className="ReleasesPage__newRelease ml-auto">
-              <ReleasesPage.NewReleaseButton canPublish={props.canPublish} />
+              <ReleasesPage.NewReleaseButton canEdit={props.canEdit} />
             </div>
           </div>
           {filteredReleases.length > 0 && (
@@ -441,18 +441,18 @@ ReleasesPage.ContentsCell = (props: {release: Release}) => {
   );
 };
 
-/** Links to the new release page, disabled for users who can't publish. */
-ReleasesPage.NewReleaseButton = (props: {canPublish: boolean}) => {
+/** Links to the new release page, disabled for users who can't edit. */
+ReleasesPage.NewReleaseButton = (props: {canEdit: boolean}) => {
   return (
     <ConditionalTooltip
       label="You don't have access to create new releases"
-      condition={!props.canPublish}
+      condition={!props.canEdit}
     >
       <Button
         variant="primary"
         icon={<IconPlus />}
         href="/cms/releases/new"
-        disabled={!props.canPublish}
+        disabled={!props.canEdit}
       >
         New release
       </Button>
@@ -486,7 +486,7 @@ const EMPTY_STATE_STEPS: EmptyStateStep[] = [
 ];
 
 /** Shown in place of the releases table when a project has no releases. */
-ReleasesPage.EmptyState = (props: {canPublish: boolean}) => {
+ReleasesPage.EmptyState = (props: {canEdit: boolean}) => {
   return (
     <Surface className="ReleasesPage__emptyState flex flex-col items-center px-4 py-12 text-center md:px-6">
       <div className="ReleasesPage__emptyStateIcon mb-4 flex size-16 items-center justify-center rounded-full bg-info-soft text-info">
@@ -526,13 +526,13 @@ ReleasesPage.EmptyState = (props: {canPublish: boolean}) => {
       </ol>
       <ConditionalTooltip
         label="You don't have access to create new releases"
-        condition={!props.canPublish}
+        condition={!props.canEdit}
       >
         <Button
           variant="blue"
           size="md"
           href="/cms/releases/new"
-          disabled={!props.canPublish}
+          disabled={!props.canEdit}
         >
           Create your first release
         </Button>

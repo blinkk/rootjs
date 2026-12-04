@@ -494,9 +494,19 @@ export async function deleteDataSource(id: string) {
     'Data',
     'published'
   );
+  // Only add deletes for Data docs that exist so contributors (who cannot
+  // delete Data/published) can delete unpublished data sources cleanly.
+  const [draftSnap, publishedSnap] = await Promise.all([
+    getDoc(dataDocRefDraft),
+    getDoc(dataDocRefPublished),
+  ]);
   const batch = writeBatch(db);
-  batch.delete(dataDocRefDraft);
-  batch.delete(dataDocRefPublished);
+  if (draftSnap.exists()) {
+    batch.delete(dataDocRefDraft);
+  }
+  if (publishedSnap.exists()) {
+    batch.delete(dataDocRefPublished);
+  }
   batch.delete(dataSourceDocRef);
   await batch.commit();
   console.log(`deleted data source ${id}`);

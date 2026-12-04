@@ -6,6 +6,7 @@ import {
 import {Timestamp} from 'firebase/firestore';
 import {useEffect, useMemo, useRef, useState} from 'preact/hooks';
 import {Layout} from '../../../../app/layout/Layout.js';
+import {ConditionalTooltip} from '../../../../components/ConditionalTooltip/ConditionalTooltip.js';
 import {Heading} from '../../../../components/Heading/Heading.js';
 import {usePageTitle} from '../../../../hooks/usePageTitle.js';
 import {Badge} from '../../../../primitives/Badge/Badge.js';
@@ -21,6 +22,7 @@ import {
 } from '../../../../primitives/Toast/toastStore.js';
 import {cn} from '../../../../utils/classes.js';
 import {notifyErrors} from '../../../../utils/notifications.js';
+import {useCurrentUserPermissions} from '../../../users/useCurrentUserPermissions.js';
 import {usePortTranslationsModal} from '../../components/PortTranslationsModal/usePortTranslationsModal.js';
 import {extractStringsForDoc} from '../../extract.js';
 import {
@@ -100,6 +102,7 @@ export function TranslationsManagerEditPage(
   const [publishing, setPublishing] = useState(false);
   const modals = useModals();
   const portModal = usePortTranslationsModal();
+  const {canEdit, canPublish} = useCurrentUserPermissions();
 
   const isDocBacked = testIsDocBackedId(translationsId);
   const hasChanges = Object.keys(changesMap).length > 0;
@@ -387,24 +390,36 @@ export function TranslationsManagerEditPage(
             />
           )}
           <div className="TranslationsManagerEditPage__footerButtons ml-auto flex items-center gap-2.5">
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={!hasChanges}
-              loading={saving}
-              onClick={() => onSave()}
+            <ConditionalTooltip
+              label="You don't have access to edit translations"
+              condition={!canEdit}
             >
-              Save
-            </Button>
-            <Button
-              size="sm"
-              icon={<IconRocket size={16} />}
-              disabled={loading || !docData || hasChanges || !status}
-              loading={publishing}
-              onClick={() => onPublish()}
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={!canEdit || !hasChanges}
+                loading={saving}
+                onClick={() => onSave()}
+              >
+                Save
+              </Button>
+            </ConditionalTooltip>
+            <ConditionalTooltip
+              label="You don't have access to publish translations"
+              condition={!canPublish}
             >
-              Publish
-            </Button>
+              <Button
+                size="sm"
+                icon={<IconRocket size={16} />}
+                disabled={
+                  !canPublish || loading || !docData || hasChanges || !status
+                }
+                loading={publishing}
+                onClick={() => onPublish()}
+              >
+                Publish
+              </Button>
+            </ConditionalTooltip>
           </div>
         </div>
       </div>

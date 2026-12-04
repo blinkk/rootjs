@@ -38,7 +38,7 @@ const FILTER_OPTIONS: Array<{label: string; value: DataSourceListFilter}> = [
 
 export function DataPage() {
   usePageTitle('Data Sources');
-  const {canPublish} = useCurrentUserPermissions();
+  const {canEdit, canPublish} = useCurrentUserPermissions();
 
   return (
     <Layout>
@@ -50,13 +50,13 @@ export function DataPage() {
             endpoint for use on the site.
           </Text>
         </div>
-        <DataPage.DataSourcesGrid canPublish={canPublish} />
+        <DataPage.DataSourcesGrid canEdit={canEdit} canPublish={canPublish} />
       </div>
     </Layout>
   );
 }
 
-DataPage.DataSourcesGrid = (props: {canPublish: boolean}) => {
+DataPage.DataSourcesGrid = (props: {canEdit: boolean; canPublish: boolean}) => {
   const [loading, setLoading] = useState(true);
   const [dataSources, setDataSources] = useState<DataSource[]>([]);
   const [storedFilter, setFilter] = useLocalStorage<DataSourceListFilter>(
@@ -124,13 +124,13 @@ DataPage.DataSourcesGrid = (props: {canPublish: boolean}) => {
         <div className="DataPage__newDataSource ml-auto">
           <ConditionalTooltip
             label="You don't have access to create new data sources"
-            condition={!props.canPublish}
+            condition={!props.canEdit}
           >
             <Button
               variant="primary"
               icon={<IconPlus />}
               href="/cms/data/new"
-              disabled={!props.canPublish}
+              disabled={!props.canEdit}
             >
               New data source
             </Button>
@@ -143,6 +143,7 @@ DataPage.DataSourcesGrid = (props: {canPublish: boolean}) => {
             <DataPage.Card
               key={dataSource.id}
               dataSource={dataSource}
+              canEdit={props.canEdit}
               canPublish={props.canPublish}
               onChange={() => init()}
             />
@@ -167,6 +168,7 @@ DataPage.DataSourcesGrid = (props: {canPublish: boolean}) => {
 
 interface DataSourceCardProps {
   dataSource: DataSource;
+  canEdit: boolean;
   canPublish: boolean;
   /** Called after the data source is synced or published. */
   onChange: () => void;
@@ -262,12 +264,19 @@ DataPage.Card = (props: DataSourceCardProps) => {
         </dl>
       </div>
       <div className="DataPage__cardActions relative z-1 grid grid-cols-2 gap-2 border-t border-surface-active px-4 py-2.5">
-        <Tooltip label="Data source is archived" disabled={!isArchived}>
+        <Tooltip
+          label={
+            !props.canEdit
+              ? "You don't have access to sync data sources"
+              : 'Data source is archived'
+          }
+          disabled={props.canEdit && !isArchived}
+        >
           <Button
             className="w-full"
             icon={<IconRefresh />}
             loading={sync.loading}
-            disabled={isArchived}
+            disabled={!props.canEdit || isArchived}
             onClick={() => sync.run()}
           >
             Sync
