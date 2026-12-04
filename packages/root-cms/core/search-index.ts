@@ -93,6 +93,11 @@ const MINISEARCH_OPTIONS = {
     'text',
     'weight',
   ],
+  // Disable background auto-vacuuming so MiniSearch never iterates the radix
+  // tree concurrently with `discard`/`addAll` mutations during incremental
+  // rebuilds. `SearchIndexService` calls `await index.vacuum()` explicitly once
+  // all mutations have finished.
+  autoVacuum: false,
   searchOptions: {
     boost: {fieldLabel: 2},
     prefix: true,
@@ -838,11 +843,11 @@ export class SearchIndexService {
       if (!schema) {
         continue;
       }
-      const oldIds = docMap[docId] || [];
-      for (const id of oldIds) {
-        if (index.has(id)) {
-          index.discard(id);
-        }
+      const oldIds = Array.from(new Set(docMap[docId] || [])).filter((id) =>
+        index.has(id)
+      );
+      if (oldIds.length > 0) {
+        index.discardAll(oldIds);
       }
       const records = extractDocRecords(schema, {
         collection: collectionId,
@@ -876,11 +881,11 @@ export class SearchIndexService {
     let deletions = 0;
     for (const docId of Object.keys(docMap)) {
       if (!liveIds.has(docId)) {
-        const ids = docMap[docId] || [];
-        for (const id of ids) {
-          if (index.has(id)) {
-            index.discard(id);
-          }
+        const ids = Array.from(new Set(docMap[docId] || [])).filter((id) =>
+          index.has(id)
+        );
+        if (ids.length > 0) {
+          index.discardAll(ids);
         }
         delete docMap[docId];
         deletions += 1;
