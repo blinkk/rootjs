@@ -12,6 +12,7 @@ import {showNotification} from '../../../../primitives/Toast/toastStore.js';
 import {cn} from '../../../../utils/classes.js';
 import {notifyErrors} from '../../../../utils/notifications.js';
 import {DocPreviewCard} from '../../../collections/components/DocPreviewCard/DocPreviewCard.js';
+import {useCurrentUserPermissions} from '../../../users/useCurrentUserPermissions.js';
 import {
   Release,
   addRelease,
@@ -41,6 +42,7 @@ export function useAddToRelease(options?: {
   enabled?: boolean;
 }) {
   const enabled = options?.enabled ?? true;
+  const {canPublish} = useCurrentUserPermissions();
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -54,14 +56,20 @@ export function useAddToRelease(options?: {
       setLoading(true);
       await notifyErrors(async () => {
         const allReleases = await listReleases();
-        // Filter to unpublished, non-archived releases.
-        setReleases(allReleases.filter(isPendingRelease));
+        // Filter to unpublished, non-archived releases. Contributors cannot
+        // edit already-scheduled releases because scheduled releases publish
+        // automatically.
+        setReleases(
+          allReleases.filter(
+            (r) => isPendingRelease(r) && (canPublish || !r.scheduledAt)
+          )
+        );
       });
       setLoading(false);
       setLoaded(true);
     }
     fetchReleases();
-  }, [enabled]);
+  }, [enabled, canPublish]);
 
   /** Creates a new release with the docs. Resolves to true on success. */
   async function createRelease(

@@ -220,8 +220,8 @@ export function AssetBrowser(props: AssetBrowserProps) {
     useState<AssetFolder | null>(null);
   const [syncRunTarget, setSyncRunTarget] = useState<AssetFolder | null>(null);
 
-  // Writes to the Assets db collection require publish-level permissions.
-  const {canPublish: canManage} = useCurrentUserPermissions();
+  // Writes to the Assets db collection require edit-level permissions (CONTRIBUTOR+).
+  const {canEdit: canManage} = useCurrentUserPermissions();
 
   const searching = filter.trim().length > 0;
 

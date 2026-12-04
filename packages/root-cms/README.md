@@ -8,7 +8,7 @@ Firestore read/writes will need to be locked down by adding the following to the
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // === BEGIN ROOT CMS MANAGED RULES (version: 2) — DO NOT EDIT ===
+    // === BEGIN ROOT CMS MANAGED RULES (version: 3) — DO NOT EDIT ===
     match /{document=**} {
       allow read, write: if false;
     }
@@ -17,8 +17,7 @@ service cloud.firestore {
       allow read: if isSignedIn() && userCanRead();
       allow write: if isSignedIn() && userIsAdmin();
 
-      // Default for shared CMS collections (Published, Scheduled, Releases,
-      // DataSources, Assets, Translations, etc.).
+      // Default for shared CMS collections (Published, Scheduled, etc.).
       match /{collection}/{document=**} {
         allow read: if isSignedIn() && userCanRead();
         allow write: if isSignedIn() && userCanPublish();
@@ -28,8 +27,49 @@ service cloud.firestore {
       match /Collections/{collectionId}/Drafts/{document=**} {
         allow write: if isSignedIn() && userCanEdit();
       }
+      match /Assets/{document=**} {
+        allow write: if isSignedIn() && userCanEdit();
+      }
+      match /Translations/{document=**} {
+        allow write: if isSignedIn() && userCanEdit();
+      }
       match /TranslationsManager/draft/Translations/{document=**} {
         allow write: if isSignedIn() && userCanEdit();
+      }
+      match /DataSources/{dataSourceId} {
+        allow create:
+          if isSignedIn() && userCanEdit()
+          && !('publishedAt' in request.resource.data)
+          && !('publishedBy' in request.resource.data)
+          && !isAutoPublish(request.resource.data);
+        allow update:
+          if isSignedIn() && userCanEdit()
+          && request.resource.data.get('publishedAt', null) == resource.data.get('publishedAt', null)
+          && request.resource.data.get('publishedBy', null) == resource.data.get('publishedBy', null)
+          && isAutoPublish(request.resource.data) == isAutoPublish(resource.data)
+          && (!isAutoPublish(resource.data) || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['syncedAt', 'syncedBy']));
+        allow delete:
+          if isSignedIn() && userCanEdit()
+          && !('publishedAt' in resource.data);
+        match /Data/draft {
+          allow write: if isSignedIn() && userCanEdit();
+        }
+      }
+      match /Releases/{releaseId} {
+        allow create:
+          if isSignedIn() && userCanEdit()
+          && !('scheduledAt' in request.resource.data)
+          && !('publishedAt' in request.resource.data);
+        allow update:
+          if isSignedIn() && userCanEdit()
+          && !('scheduledAt' in resource.data)
+          && !('publishedAt' in resource.data)
+          && !('scheduledAt' in request.resource.data)
+          && !('publishedAt' in request.resource.data);
+        allow delete:
+          if isSignedIn() && userCanEdit()
+          && !('scheduledAt' in resource.data)
+          && !('publishedAt' in resource.data);
       }
       match /Tasks/{document=**} {
         allow write: if isSignedIn() && userCanEdit();
@@ -87,6 +127,9 @@ service cloud.firestore {
       }
       function userIsAdmin() {
         return hasRole(['ADMIN']);
+      }
+      function isAutoPublish(data) {
+        return ('cron' in data) && (data.cron is map) && data.cron.get('autoPublish', false) == true;
       }
     }
     // === END ROOT CMS MANAGED RULES ===

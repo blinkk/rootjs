@@ -1731,7 +1731,8 @@ export function api(server: Server, options: ApiOptions) {
       ...serializeAiConfig(aiConfig),
       skills: serializeAiSkillSummaries(skills),
       role: role || null,
-      canAutoApply: role === 'ADMIN' || role === 'EDITOR',
+      canAutoApply:
+        role === 'ADMIN' || role === 'EDITOR' || role === 'CONTRIBUTOR',
     });
   });
 
@@ -1794,7 +1795,8 @@ export function api(server: Server, options: ApiOptions) {
           return;
         }
         role = userRole;
-        canAutoApply = role === 'ADMIN' || role === 'EDITOR';
+        canAutoApply =
+          role === 'ADMIN' || role === 'EDITOR' || role === 'CONTRIBUTOR';
       } catch (err) {
         console.error('failed to resolve user role:', err);
         res.status(500).json({success: false, error: 'UNKNOWN'});

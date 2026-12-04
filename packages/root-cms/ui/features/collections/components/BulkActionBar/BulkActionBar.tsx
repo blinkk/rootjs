@@ -104,8 +104,8 @@ export function BulkActionBar(props: BulkActionBarProps) {
   const locked = docs.filter((doc) => testPublishingLocked(doc)).length;
   const published = docs.filter((doc) => !!doc.sys?.publishedAt).length;
 
-  const releaseBlocked = !canPublish
-    ? NO_PUBLISH_ACCESS
+  const releaseBlocked = !canEdit
+    ? NO_EDIT_ACCESS
     : archived
       ? docsAre(archived, 'archived')
       : '';

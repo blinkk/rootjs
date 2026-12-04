@@ -40,7 +40,7 @@ import {
   getRelease as cmsGetRelease,
   updateRelease as cmsUpdateRelease,
 } from '../../../releases/release.js';
-import {testCanPublish} from '../../../users/permissions.js';
+import {testCanEdit} from '../../../users/permissions.js';
 import {fetchProjectRoles} from '../../../users/useProjectRoles.js';
 
 /** Lazily import the validators so we don't double-bundle them. */
@@ -963,9 +963,10 @@ function createReleaseReceipt(options: {
 
 /**
  * Returns an error message if the signed-in user lacks permission to create
- * or edit releases (publish permissions, i.e. ADMIN or EDITOR). Fails open
- * when the roles lookup itself errors — Firestore security rules are the
- * authoritative gate; this pre-check just produces friendlier errors.
+ * or edit unpublished releases (edit permissions, i.e. ADMIN, EDITOR, or
+ * CONTRIBUTOR). Fails open when the roles lookup itself errors — Firestore
+ * security rules are the authoritative gate; this pre-check just produces
+ * friendlier errors.
  */
 async function getReleasePermissionError(): Promise<string | null> {
   let roles: Awaited<ReturnType<typeof fetchProjectRoles>>;
@@ -976,10 +977,10 @@ async function getReleasePermissionError(): Promise<string | null> {
     return null;
   }
   const email = getCtx().firebase.user?.email || '';
-  if (!testCanPublish(roles, email)) {
+  if (!testCanEdit(roles, email)) {
     return (
       `The signed-in user (${email || 'unknown'}) does not have permission ` +
-      'to create or edit releases. Releases require the ADMIN or EDITOR role.'
+      'to create or edit releases. Releases require ADMIN, EDITOR, or CONTRIBUTOR access.'
     );
   }
   return null;

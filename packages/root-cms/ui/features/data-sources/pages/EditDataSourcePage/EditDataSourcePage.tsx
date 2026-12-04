@@ -35,7 +35,7 @@ export function EditDataSourcePage(props: {id: string}) {
   const [loading, setLoading] = useState(true);
   const [dataSource, setDataSource] = useState<DataSource | null>(null);
   const confirmAction = useConfirmAction();
-  const {canPublish} = useCurrentUserPermissions();
+  const {canEdit, canPublish} = useCurrentUserPermissions();
 
   useEffect(() => {
     setLoading(true);
@@ -228,7 +228,10 @@ export function EditDataSourcePage(props: {id: string}) {
                   {isArchived ? (
                     <MenuItem
                       icon={<IconRestore stroke="1.5" />}
-                      disabled={!canPublish}
+                      disabled={
+                        !canEdit ||
+                        (!canPublish && Boolean(dataSource.cron?.autoPublish))
+                      }
                       onClick={onUnarchiveClicked}
                     >
                       Unarchive
@@ -236,7 +239,10 @@ export function EditDataSourcePage(props: {id: string}) {
                   ) : (
                     <MenuItem
                       icon={<IconArchive stroke="1.5" />}
-                      disabled={!canPublish}
+                      disabled={
+                        !canEdit ||
+                        (!canPublish && Boolean(dataSource.cron?.autoPublish))
+                      }
                       onClick={onArchiveClicked}
                     >
                       Archive
@@ -246,6 +252,7 @@ export function EditDataSourcePage(props: {id: string}) {
                   <MenuItem
                     icon={<IconTrash stroke="1.5" />}
                     danger
+                    disabled={!canEdit || (!canPublish && isPublished)}
                     onClick={onDeleteClicked}
                   >
                     Delete data source

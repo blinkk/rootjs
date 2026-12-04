@@ -125,7 +125,7 @@ DataSourcePage.Header = (props: {
   const dataSource = props.dataSource;
   const isArchived = Boolean(dataSource.archivedAt);
   const hasChanges = !isArchived && testHasUnpublishedChanges(dataSource);
-  const {canPublish} = useCurrentUserPermissions();
+  const {canEdit, canPublish} = useCurrentUserPermissions();
   const publishDisabledReason = getPublishDisabledReason(
     dataSource,
     canPublish
@@ -166,11 +166,18 @@ DataSourcePage.Header = (props: {
             Preview
           </Button>
         )}
-        <Tooltip label="Data source is archived" disabled={!isArchived}>
+        <Tooltip
+          label={
+            !canEdit
+              ? "You don't have access to sync data sources"
+              : 'Data source is archived'
+          }
+          disabled={canEdit && !isArchived}
+        >
           <Button
             icon={<IconRefresh />}
             loading={sync.loading}
-            disabled={isArchived}
+            disabled={!canEdit || isArchived}
             onClick={() => sync.run()}
           >
             Sync

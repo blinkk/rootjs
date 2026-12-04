@@ -5,7 +5,7 @@ import {hashStr} from './strings.js';
  * whenever `FIRESTORE_RULES` changes so the CMS can notify admins to update
  * their deployed rules.
  */
-export const FIRESTORE_RULES_VERSION = 2;
+export const FIRESTORE_RULES_VERSION = 3;
 
 /**
  * Firebase Auth custom claim key holding a user's per-site CMS roles
@@ -45,8 +45,7 @@ export const FIRESTORE_RULES_MANAGED_BLOCK = `    ${ROOT_CMS_RULES_START}
       allow read: if isSignedIn() && userCanRead();
       allow write: if isSignedIn() && userIsAdmin();
 
-      // Default for shared CMS collections (Published, Scheduled, Releases,
-      // DataSources, Assets, Translations, etc.).
+      // Default for shared CMS collections (Published, Scheduled, etc.).
       match /{collection}/{document=**} {
         allow read: if isSignedIn() && userCanRead();
         allow write: if isSignedIn() && userCanPublish();
@@ -56,8 +55,49 @@ export const FIRESTORE_RULES_MANAGED_BLOCK = `    ${ROOT_CMS_RULES_START}
       match /Collections/{collectionId}/Drafts/{document=**} {
         allow write: if isSignedIn() && userCanEdit();
       }
+      match /Assets/{document=**} {
+        allow write: if isSignedIn() && userCanEdit();
+      }
+      match /Translations/{document=**} {
+        allow write: if isSignedIn() && userCanEdit();
+      }
       match /TranslationsManager/draft/Translations/{document=**} {
         allow write: if isSignedIn() && userCanEdit();
+      }
+      match /DataSources/{dataSourceId} {
+        allow create:
+          if isSignedIn() && userCanEdit()
+          && !('publishedAt' in request.resource.data)
+          && !('publishedBy' in request.resource.data)
+          && !isAutoPublish(request.resource.data);
+        allow update:
+          if isSignedIn() && userCanEdit()
+          && request.resource.data.get('publishedAt', null) == resource.data.get('publishedAt', null)
+          && request.resource.data.get('publishedBy', null) == resource.data.get('publishedBy', null)
+          && isAutoPublish(request.resource.data) == isAutoPublish(resource.data)
+          && (!isAutoPublish(resource.data) || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['syncedAt', 'syncedBy']));
+        allow delete:
+          if isSignedIn() && userCanEdit()
+          && !('publishedAt' in resource.data);
+        match /Data/draft {
+          allow write: if isSignedIn() && userCanEdit();
+        }
+      }
+      match /Releases/{releaseId} {
+        allow create:
+          if isSignedIn() && userCanEdit()
+          && !('scheduledAt' in request.resource.data)
+          && !('publishedAt' in request.resource.data);
+        allow update:
+          if isSignedIn() && userCanEdit()
+          && !('scheduledAt' in resource.data)
+          && !('publishedAt' in resource.data)
+          && !('scheduledAt' in request.resource.data)
+          && !('publishedAt' in request.resource.data);
+        allow delete:
+          if isSignedIn() && userCanEdit()
+          && !('scheduledAt' in resource.data)
+          && !('publishedAt' in resource.data);
       }
       match /Tasks/{document=**} {
         allow write: if isSignedIn() && userCanEdit();
@@ -115,6 +155,9 @@ export const FIRESTORE_RULES_MANAGED_BLOCK = `    ${ROOT_CMS_RULES_START}
       }
       function userIsAdmin() {
         return hasRole(['ADMIN']);
+      }
+      function isAutoPublish(data) {
+        return ('cron' in data) && (data.cron is map) && data.cron.get('autoPublish', false) == true;
       }
     }
     ${ROOT_CMS_RULES_END}`;

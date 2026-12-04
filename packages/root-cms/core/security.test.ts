@@ -259,13 +259,14 @@ test('should restrict scheduling docs', async () => {
   await assertFails(setDoc(doc(connieDb, scheduledPath), {foo: 'bar'}));
 });
 
-test('should restrict creating/editing releases', async () => {
+test('should allow contributors to draft releases, but only editors+ to schedule or publish them', async () => {
   await testEnv.withSecurityRulesDisabled(async (context) => {
     await setDoc(doc(context.firestore(), 'Projects/foo'), {
       roles: {
         'adam@example.com': 'ADMIN',
         'edith@example.com': 'EDITOR',
         'connie@example.com': 'CONTRIBUTOR',
+        'victor@example.com': 'VIEWER',
       },
     });
   });
@@ -279,15 +280,147 @@ test('should restrict creating/editing releases', async () => {
   const connieDb = testEnv
     .authenticatedContext('connie', {email: 'connie@example.com'})
     .firestore();
+  const victorDb = testEnv
+    .authenticatedContext('victor', {email: 'victor@example.com'})
+    .firestore();
 
-  const releasePath = 'Projects/foo/Releases/rel1';
+  const draftReleasePath = 'Projects/foo/Releases/rel-draft';
+  // Contributor can create, edit, and delete an unscheduled, unpublished release.
+  await assertSucceeds(
+    setDoc(doc(connieDb, draftReleasePath), {
+      id: 'rel-draft',
+      docIds: ['Pages/home'],
+    })
+  );
+  await assertSucceeds(
+    updateDoc(doc(connieDb, draftReleasePath), {description: 'Launch'})
+  );
+  // Viewer cannot create or edit releases.
+  await assertFails(
+    updateDoc(doc(victorDb, draftReleasePath), {description: 'Nope'})
+  );
+  // Contributor cannot schedule or mark a release as published.
+  await assertFails(
+    updateDoc(doc(connieDb, draftReleasePath), {scheduledAt: 12345})
+  );
+  await assertFails(
+    updateDoc(doc(connieDb, draftReleasePath), {publishedAt: 12345})
+  );
+  await assertFails(
+    setDoc(doc(connieDb, 'Projects/foo/Releases/rel-sneaky'), {
+      scheduledAt: 12345,
+    })
+  );
+  await assertSucceeds(deleteDoc(doc(connieDb, draftReleasePath)));
 
-  // Admin and Editor can create/edit releases.
-  await assertSucceeds(setDoc(doc(adamDb, releasePath), {desc: 'release'}));
-  await assertSucceeds(setDoc(doc(edithDb, releasePath), {desc: 'release'}));
+  // Once scheduled or published by an Editor/Admin, Contributors cannot edit or delete it.
+  const scheduledPath = 'Projects/foo/Releases/rel-scheduled';
+  await assertSucceeds(
+    setDoc(doc(edithDb, scheduledPath), {
+      id: 'rel-scheduled',
+      docIds: ['Pages/home'],
+      scheduledAt: 99999,
+    })
+  );
+  await assertFails(
+    updateDoc(doc(connieDb, scheduledPath), {
+      docIds: ['Pages/home', 'Pages/sneaky'],
+    })
+  );
+  await assertFails(deleteDoc(doc(connieDb, scheduledPath)));
+  await assertSucceeds(
+    updateDoc(doc(adamDb, scheduledPath), {publishedAt: 100000})
+  );
+  await assertFails(
+    updateDoc(doc(connieDb, scheduledPath), {description: 'Post-publish'})
+  );
+  await assertFails(deleteDoc(doc(connieDb, scheduledPath)));
+});
 
-  // Contributor cannot create/edit releases.
-  await assertFails(setDoc(doc(connieDb, releasePath), {desc: 'release'}));
+test('should allow contributors to edit and sync draft data sources, but not publish or enable auto-publish', async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'Projects/foo'), {
+      roles: {
+        'edith@example.com': 'EDITOR',
+        'connie@example.com': 'CONTRIBUTOR',
+        'victor@example.com': 'VIEWER',
+      },
+    });
+  });
+
+  const edithDb = testEnv
+    .authenticatedContext('edith', {email: 'edith@example.com'})
+    .firestore();
+  const connieDb = testEnv
+    .authenticatedContext('connie', {email: 'connie@example.com'})
+    .firestore();
+  const victorDb = testEnv
+    .authenticatedContext('victor', {email: 'victor@example.com'})
+    .firestore();
+
+  const dsPath = 'Projects/foo/DataSources/pricing';
+  // Contributor can create, edit, sync draft, and delete unpublished data sources.
+  await assertSucceeds(
+    setDoc(doc(connieDb, dsPath), {
+      id: 'pricing',
+      type: 'http',
+      url: 'https://example.com/pricing.json',
+      cron: {enabled: false, autoPublish: false},
+    })
+  );
+  await assertSucceeds(
+    setDoc(doc(connieDb, `${dsPath}/Data/draft`), {data: {price: 10}})
+  );
+  await assertSucceeds(
+    updateDoc(doc(connieDb, dsPath), {syncedAt: 100, syncedBy: 'connie'})
+  );
+  // Contributor cannot write Data/published, forge publishedAt, or turn on autoPublish.
+  await assertFails(
+    setDoc(doc(connieDb, `${dsPath}/Data/published`), {data: {price: 10}})
+  );
+  await assertFails(updateDoc(doc(connieDb, dsPath), {publishedAt: 100}));
+  await assertFails(
+    updateDoc(doc(connieDb, dsPath), {
+      cron: {enabled: true, autoPublish: true},
+    })
+  );
+  await assertFails(
+    setDoc(doc(connieDb, 'Projects/foo/DataSources/sneaky'), {
+      cron: {enabled: true, autoPublish: true},
+    })
+  );
+  // Viewer cannot write data sources or draft data.
+  await assertFails(updateDoc(doc(victorDb, dsPath), {description: 'Nope'}));
+  await assertFails(
+    setDoc(doc(victorDb, `${dsPath}/Data/draft`), {data: {price: 0}})
+  );
+  // Contributor can delete an unpublished data source.
+  await assertSucceeds(deleteDoc(doc(connieDb, `${dsPath}/Data/draft`)));
+  await assertSucceeds(deleteDoc(doc(connieDb, dsPath)));
+
+  // Editor publishes an auto-publishing data source.
+  const autoDsPath = 'Projects/foo/DataSources/auto';
+  await assertSucceeds(
+    setDoc(doc(edithDb, autoDsPath), {
+      id: 'auto',
+      url: 'https://example.com/a.json',
+      publishedAt: 200,
+      publishedBy: 'edith@example.com',
+      cron: {enabled: true, autoPublish: true},
+    })
+  );
+  await assertSucceeds(
+    setDoc(doc(edithDb, `${autoDsPath}/Data/published`), {data: {ok: true}})
+  );
+  // Contributor can still sync draft metadata on an auto-publishing source,
+  // but cannot change its url/config or delete a published source.
+  await assertSucceeds(
+    updateDoc(doc(connieDb, autoDsPath), {syncedAt: 300, syncedBy: 'connie'})
+  );
+  await assertFails(
+    updateDoc(doc(connieDb, autoDsPath), {url: 'https://evil.example/b.json'})
+  );
+  await assertFails(deleteDoc(doc(connieDb, autoDsPath)));
 });
 
 test('should allow signed-in members to write presence, own profile, preferences, and own AI chats', async () => {
@@ -461,6 +594,33 @@ test('should allow contributors to edit draft translations and tasks, but not pu
   await assertFails(
     setDoc(doc(victorDb, 'Projects/foo/Counters/tasks'), {lastTaskId: 2})
   );
+
+  // v1 Translations (`Translations`).
+  await assertSucceeds(
+    setDoc(doc(connieDb, 'Projects/foo/Translations/hash1'), {
+      source: 'Hello',
+      es: 'Hola',
+    })
+  );
+  await assertFails(
+    setDoc(doc(victorDb, 'Projects/foo/Translations/hash2'), {
+      source: 'World',
+    })
+  );
+
+  // Asset library (`Assets`).
+  const assetRef = doc(connieDb, 'Projects/foo/Assets/asset-1');
+  await assertSucceeds(setDoc(assetRef, {type: 'file', name: 'hero.png'}));
+  await assertSucceeds(updateDoc(assetRef, {alt: 'Hero image'}));
+  await assertSucceeds(getDoc(doc(victorDb, 'Projects/foo/Assets/asset-1')));
+  await assertFails(
+    setDoc(doc(victorDb, 'Projects/foo/Assets/asset-2'), {
+      type: 'file',
+      name: 'blocked.png',
+    })
+  );
+  await assertFails(deleteDoc(doc(victorDb, 'Projects/foo/Assets/asset-1')));
+  await assertSucceeds(deleteDoc(assetRef));
 });
 
 test('storage rules authorize uploads via rootCmsRoles custom claims without Firestore', async () => {

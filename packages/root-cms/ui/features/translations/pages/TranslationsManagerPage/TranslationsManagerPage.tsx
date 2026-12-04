@@ -31,6 +31,7 @@ import {
   getTimeAgo,
   timestampToMillis,
 } from '../../../../utils/time.js';
+import {useCurrentUserPermissions} from '../../../users/useCurrentUserPermissions.js';
 import {UserActionTooltip} from '../../../users/UserActionTooltip/UserActionTooltip.js';
 import {
   TranslationsDocSummary,
@@ -242,6 +243,7 @@ TranslationsManagerPage.DocRow = (props: {
   const doc = props.doc;
   const {route} = useLocation();
   const modals = useModals();
+  const {canEdit, canPublish} = useCurrentUserPermissions();
   const editUrl = `/cms/translations/${doc.id}`;
 
   function onPublish() {
@@ -370,10 +372,19 @@ TranslationsManagerPage.DocRow = (props: {
           >
             Edit
           </MenuItem>
-          <MenuItem icon={<IconRocket size={16} />} onClick={onPublish}>
+          <MenuItem
+            icon={<IconRocket size={16} />}
+            disabled={!canPublish}
+            onClick={onPublish}
+          >
             Publish…
           </MenuItem>
-          <MenuItem icon={<IconTrash size={16} />} danger onClick={onDelete}>
+          <MenuItem
+            icon={<IconTrash size={16} />}
+            danger
+            disabled={!canEdit || (!canPublish && Boolean(doc.publishedAt))}
+            onClick={onDelete}
+          >
             Delete…
           </MenuItem>
         </Menu>
