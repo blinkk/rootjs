@@ -5,7 +5,7 @@ import {hashStr} from './strings.js';
  * whenever `FIRESTORE_RULES` changes so the CMS can notify admins to update
  * their deployed rules.
  */
-export const FIRESTORE_RULES_VERSION = 2;
+export const FIRESTORE_RULES_VERSION = 3;
 
 /**
  * Firebase Auth custom claim key holding a user's per-site CMS roles
@@ -46,7 +46,7 @@ export const FIRESTORE_RULES_MANAGED_BLOCK = `    ${ROOT_CMS_RULES_START}
       allow write: if isSignedIn() && userIsAdmin();
 
       // Default for shared CMS collections (Published, Scheduled, Releases,
-      // DataSources, Assets, Translations, etc.).
+      // DataSources, Translations, etc.).
       match /{collection}/{document=**} {
         allow read: if isSignedIn() && userCanRead();
         allow write: if isSignedIn() && userCanPublish();
@@ -54,6 +54,9 @@ export const FIRESTORE_RULES_MANAGED_BLOCK = `    ${ROOT_CMS_RULES_START}
 
       // Draft and collaborative collections (CONTRIBUTOR+).
       match /Collections/{collectionId}/Drafts/{document=**} {
+        allow write: if isSignedIn() && userCanEdit();
+      }
+      match /Assets/{document=**} {
         allow write: if isSignedIn() && userCanEdit();
       }
       match /TranslationsManager/draft/Translations/{document=**} {

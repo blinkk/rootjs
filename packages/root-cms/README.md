@@ -8,7 +8,7 @@ Firestore read/writes will need to be locked down by adding the following to the
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // === BEGIN ROOT CMS MANAGED RULES (version: 2) — DO NOT EDIT ===
+    // === BEGIN ROOT CMS MANAGED RULES (version: 3) — DO NOT EDIT ===
     match /{document=**} {
       allow read, write: if false;
     }
@@ -18,7 +18,7 @@ service cloud.firestore {
       allow write: if isSignedIn() && userIsAdmin();
 
       // Default for shared CMS collections (Published, Scheduled, Releases,
-      // DataSources, Assets, Translations, etc.).
+      // DataSources, Translations, etc.).
       match /{collection}/{document=**} {
         allow read: if isSignedIn() && userCanRead();
         allow write: if isSignedIn() && userCanPublish();
@@ -26,6 +26,9 @@ service cloud.firestore {
 
       // Draft and collaborative collections (CONTRIBUTOR+).
       match /Collections/{collectionId}/Drafts/{document=**} {
+        allow write: if isSignedIn() && userCanEdit();
+      }
+      match /Assets/{document=**} {
         allow write: if isSignedIn() && userCanEdit();
       }
       match /TranslationsManager/draft/Translations/{document=**} {

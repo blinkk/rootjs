@@ -461,6 +461,20 @@ test('should allow contributors to edit draft translations and tasks, but not pu
   await assertFails(
     setDoc(doc(victorDb, 'Projects/foo/Counters/tasks'), {lastTaskId: 2})
   );
+
+  // Asset library (`Assets`).
+  const assetRef = doc(connieDb, 'Projects/foo/Assets/asset-1');
+  await assertSucceeds(setDoc(assetRef, {type: 'file', name: 'hero.png'}));
+  await assertSucceeds(updateDoc(assetRef, {alt: 'Hero image'}));
+  await assertSucceeds(getDoc(doc(victorDb, 'Projects/foo/Assets/asset-1')));
+  await assertFails(
+    setDoc(doc(victorDb, 'Projects/foo/Assets/asset-2'), {
+      type: 'file',
+      name: 'blocked.png',
+    })
+  );
+  await assertFails(deleteDoc(doc(victorDb, 'Projects/foo/Assets/asset-1')));
+  await assertSucceeds(deleteDoc(assetRef));
 });
 
 test('storage rules authorize uploads via rootCmsRoles custom claims without Firestore', async () => {
