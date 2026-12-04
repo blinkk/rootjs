@@ -169,11 +169,30 @@ service firebase.storage {
 }
 ```
 
-Ensure the CMS server's service account has `firebaseauth.users.update` and
-`firebaseauth.users.get` (both included in the `rootCmsServer` role created by
-`root-cms setup`) so it can stamp the `rootCmsRoles` custom claim, and list
-users to revoke the claim when a `*@domain` entry is removed or downgraded in
-the sharing settings.
+These Storage rules (v2) authorize uploads from the `rootCmsRoles` custom claim,
+which the CMS server stamps on each user at sign-in. The server's service
+account needs `firebaseauth.users.update` to do that, and
+`firebaseauth.users.get` to list users and revoke the claim when a `*@domain`
+entry is removed or downgraded in the sharing settings (both included in the
+`rootCmsServer` role created by `root-cms setup`).
+
+When upgrading an existing project, do these in order:
+
+1. Grant the permission first: re-run `root-cms setup --project <project>` and
+   accept the prompt to add the missing permissions to `rootCmsServer`, or run
+   `gcloud iam roles update rootCmsServer --project <project> --add-permissions=firebaseauth.users.update`.
+   If your server uses a different role or service account, grant
+   `firebaseauth.users.update` there instead.
+2. Then run `root-cms update-firebase-security-rules`.
+3. Have users sign in to the CMS again so they receive the claim.
+
+If the Storage rules are released before the permission is granted, nobody gets
+the claim and uploads and deletes from the CMS fail with a permission error.
+`update-firebase-security-rules` and `init-firebase` guard against this: when
+`rootCmsServer` exists without the permission, they still update the Firestore
+rules but leave the Storage rules as-is and print the fix. If the role can't be
+inspected they release the rules and print a warning. Pass
+`--skip-permission-check` to release the Storage rules regardless.
 
 In Firestore, add a document at `Projects/<yourprojectid>` with a value of `{roles: {"youremail@yourdomain.tld": "ADMIN"}}`.
 

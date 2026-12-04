@@ -18,6 +18,8 @@ export interface InitFirebaseOptions {
   admin?: string;
   /** Overwrites live rules even when custom rules lack BEGIN/END markers. */
   force?: boolean;
+  /** Releases the Storage rules without checking the server role's permissions. */
+  skipPermissionCheck?: boolean;
 }
 
 export async function initFirebase(options: InitFirebaseOptions) {
@@ -79,6 +81,7 @@ export async function initFirebase(options: InitFirebaseOptions) {
     gcpProjectId,
     bucket: cmsPluginOptions.firebaseConfig.storageBucket,
     force: options.force,
+    skipPermissionCheck: options.skipPermissionCheck,
   });
   if (storageVersion !== null) {
     await stampSecurityRulesVersion(db, rootProjectId, {
