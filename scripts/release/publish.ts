@@ -1,6 +1,6 @@
 /**
  * Publishes all synced packages that do not yet have the current version on
- * npm, in the order listed in `.changes/release.json`.
+ * npm, in the order listed in `.changelog/release.json`.
  *
  * Also supports `--extract-notes <path>` to write the `CHANGELOG.md` notes for
  * the current version to a file (used by CI when creating a GitHub Release).

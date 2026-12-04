@@ -1,20 +1,20 @@
 /**
- * Creates a new changelog entry file in `.changes/`.
+ * Creates a new changelog entry file in `.changelog/`.
  *
  * Interactive usage:
  *   pnpm change
  *
  * Non-interactive usage:
- *   pnpm change -- "add dark theme to CMS" --packages root-cms --bump minor
- *   pnpm change -- "fix dev server 404 handling" --packages root
+ *   pnpm change -- "add dark theme to CMS" --packages root-cms --pr 1234 --bump minor
+ *   pnpm change -- "fix dev server 404 handling" --packages root --pr 1235
  */
 
 import {access, mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import readline from 'node:readline/promises';
-import {normalizePackageLabel} from './changelog.ts';
+import {normalizePackageLabel, parsePrNumber} from './changelog.ts';
 import {
-  CHANGES_DIR,
+  CHANGELOG_DIR,
   ROOT_DIR,
   isBumpType,
   readReleaseConfig,
@@ -33,11 +33,12 @@ export function slugify(text: string): string {
   return slug || 'change';
 }
 
-/** Formats the Markdown contents of a `.changes/<slug>.md` file. */
+/** Formats the Markdown contents of a `.changelog/<slug>.md` file. */
 export function formatChangeFile(options: {
   summary: string;
   bump?: BumpType;
   packages?: string[];
+  pr?: number;
   body?: string;
 }): string {
   const bump = options.bump ?? 'patch';
@@ -50,6 +51,9 @@ export function formatChangeFile(options: {
   }
   if (packages.length > 0) {
     frontmatter.push(`packages: [${packages.join(', ')}]`);
+  }
+  if (options.pr !== undefined) {
+    frontmatter.push(`pr: ${options.pr}`);
   }
 
   const parts: string[] = [];
@@ -64,12 +68,12 @@ export function formatChangeFile(options: {
 }
 
 async function findAvailablePath(baseSlug: string): Promise<string> {
-  let candidate = path.join(CHANGES_DIR, `${baseSlug}.md`);
+  let candidate = path.join(CHANGELOG_DIR, `${baseSlug}.md`);
   let counter = 2;
   while (true) {
     try {
       await access(candidate);
-      candidate = path.join(CHANGES_DIR, `${baseSlug}-${counter++}.md`);
+      candidate = path.join(CHANGELOG_DIR, `${baseSlug}-${counter++}.md`);
     } catch {
       return candidate;
     }
@@ -80,6 +84,7 @@ interface CliArgs {
   summary?: string;
   bump?: BumpType;
   packages?: string[];
+  pr?: number;
   file?: string;
   body?: string;
 }
@@ -102,6 +107,8 @@ function parseArgs(argv: string[]): CliArgs {
         .split(',')
         .map(normalizePackageLabel)
         .filter(Boolean);
+    } else if (token === '--pr' && argv[i + 1]) {
+      args.pr = parsePrNumber(argv[++i], '--pr');
     } else if (token === '--file' && argv[i + 1]) {
       args.file = argv[++i];
     } else if (token === '--body' && argv[i + 1]) {
@@ -113,6 +120,7 @@ function parseArgs(argv: string[]): CliArgs {
           '',
           'Options:',
           '  --packages, -p <list>  Comma-separated package names (e.g. root,root-cms)',
+          '  --pr <number>          GitHub PR number (e.g. 1674 or #1674)',
           '  --bump <level>         patch (default) | minor | major',
           '  --body <text>          Optional extra details paragraph',
           '  --file <slug>          Custom filename slug (without .md)',
@@ -139,6 +147,7 @@ async function main() {
   let summary = args.summary?.trim() ?? '';
   let bump: BumpType = args.bump ?? 'patch';
   let packages = args.packages ?? [];
+  let pr = args.pr;
 
   if (!summary) {
     const rl = readline.createInterface({
@@ -162,6 +171,12 @@ async function main() {
             .split(',')
             .map(normalizePackageLabel)
             .filter(Boolean);
+        }
+      }
+      if (pr === undefined) {
+        const prInput = (await rl.question('PR number [optional]: ')).trim();
+        if (prInput) {
+          pr = parsePrNumber(prInput, 'PR prompt');
         }
       }
       if (!args.bump) {
@@ -193,13 +208,14 @@ async function main() {
     }
   }
 
-  await mkdir(CHANGES_DIR, {recursive: true});
+  await mkdir(CHANGELOG_DIR, {recursive: true});
   const slug = args.file ? slugify(args.file) : slugify(summary);
   const filePath = await findAvailablePath(slug);
   const content = formatChangeFile({
     summary,
     bump,
     packages,
+    pr,
     body: args.body,
   });
   await writeFile(filePath, content);

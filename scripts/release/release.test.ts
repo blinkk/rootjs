@@ -10,6 +10,7 @@ import {
   extractReleaseNotes,
   insertChangelogSection,
   parseChangeFile,
+  parsePrNumber,
   renderChangelogSection,
   renderReleaseNotes,
 } from './changelog.ts';
@@ -94,6 +95,42 @@ describe('changelog parsing and rendering', () => {
     );
     assert.deepEqual(entry.packages, ['root', 'create-root']);
     assert.equal(entry.bump, 'patch');
+  });
+
+  it('parses PR references from frontmatter, URLs, and trailing summary refs', () => {
+    assert.equal(parsePrNumber('1674'), 1674);
+    assert.equal(parsePrNumber('#1674'), 1674);
+    assert.equal(
+      parsePrNumber('https://github.com/blinkk/rootjs/pull/1674'),
+      1674
+    );
+    assert.throws(() => parsePrNumber('abc'), /Invalid pr/);
+
+    const fromFrontmatter = parseChangeFile(
+      '---\npackages: [root-cms]\npr: #1674\n---\n\nadd tooltip\n',
+      'pr-fm.md'
+    );
+    assert.equal(fromFrontmatter.pr, 1674);
+    assert.equal(fromFrontmatter.summary, 'add tooltip');
+
+    const fromTrailing = parseChangeFile(
+      '---\npackages: [root-cms]\n---\n\nadd tooltip (#1674)\n',
+      'pr-inline.md'
+    );
+    assert.equal(fromTrailing.pr, 1674);
+    assert.equal(fromTrailing.summary, 'add tooltip');
+
+    const deduplicated = parseChangeFile(
+      '---\npr: 1674\n---\n\nadd tooltip (#1674)\n',
+      'pr-dup.md'
+    );
+    assert.equal(deduplicated.pr, 1674);
+    assert.equal(deduplicated.summary, 'add tooltip');
+
+    assert.equal(
+      renderReleaseNotes([fromFrontmatter], 'https://github.com/blinkk/rootjs'),
+      '- **root-cms**: add tooltip ([#1674](https://github.com/blinkk/rootjs/pull/1674))'
+    );
   });
 
   it('rejects invalid bump values and empty descriptions', () => {
@@ -395,11 +432,12 @@ describe('change file generator', () => {
     assert.equal(formatChangeFile({summary: 'Fix typo'}), 'Fix typo\n');
     assert.equal(
       formatChangeFile({
-        summary: 'Add dark mode',
+        summary: 'add dark mode',
         bump: 'minor',
         packages: ['@blinkk/root-cms'],
+        pr: 1677,
       }),
-      '---\nbump: minor\npackages: [root-cms]\n---\n\nAdd dark mode\n'
+      '---\nbump: minor\npackages: [root-cms]\npr: 1677\n---\n\nadd dark mode\n'
     );
   });
 });

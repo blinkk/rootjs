@@ -6,7 +6,7 @@ stable and prerelease builds, and manages branches across major versions.
 ## Synced Core Packages
 
 All four core Root.js packages are versioned and published together in sync,
-defined in [`.changes/release.json`](./.changes/release.json):
+defined in [`.changelog/release.json`](./.changelog/release.json):
 
 - `@blinkk/root`
 - `@blinkk/create-root`
@@ -21,21 +21,23 @@ Internal `peerDependencies` between these packages (such as `@blinkk/root` in
 
 ## Standard Release Flow (`main`)
 
-1. **Add changelog entries in PRs.** Any PR with user-facing changes adds a
-   Markdown file under `.changes/` (via `pnpm change` or by creating
-   `.changes/<short-slug>.md` directly). See [`.changes/README.md`](./.changes/README.md).
+1. **Add changelog entries in PRs.** Open the PR first so it has a PR number,
+   then add a Markdown file under `.changelog/` referencing `pr: <number>` (via
+   `pnpm change -- "<summary>" --packages <pkg> --pr <number>` or by creating
+   `.changelog/<short-slug>.md` directly) and push it to the PR branch. See
+   [`.changelog/README.md`](./.changelog/README.md).
 2. **CI opens/updates the Release PR.** On every push to `main` with pending
-   `.changes/*.md` files, the `Release` workflow runs
+   `.changelog/*.md` files, the `Release` workflow runs
    `node scripts/release/version.ts` and opens (or force-updates) a
    `release v<version>` PR from branch `release/main`:
    - Bumps `version` and internal `peerDependencies` across all four core
      packages (`patch` by default, e.g. `4.5.2` → `4.5.3`).
-   - Compiles all `.changes/*.md` files into a new section at the top of the
-     root [`CHANGELOG.md`](./CHANGELOG.md).
-   - Deletes the consumed `.changes/*.md` files and resets
-     `.changes/release.json`.
+   - Compiles all `.changelog/*.md` files into a new section at the top of the
+     root [`CHANGELOG.md`](./CHANGELOG.md), linking each entry's `pr` number.
+   - Deletes the consumed `.changelog/*.md` files and resets
+     `.changelog/release.json`.
 3. **Merge the Release PR to publish.** Merging the Release PR pushes the
-   bumped `package.json` versions with no remaining `.changes/*.md` files to
+   bumped `package.json` versions with no remaining `.changelog/*.md` files to
    `main`. The `Release` workflow detects that the version is not yet published
    on npm, runs tests and builds, publishes all four packages via npm OIDC,
    pushes tag `v<version>`, and creates a GitHub Release with the notes from
@@ -50,21 +52,22 @@ produces `x.0.0` (e.g. `4.5.2` → `5.0.0`).
 To request a `minor` or `major` bump, do either of the following on `main`:
 
 - Add `bump: minor` (or `bump: major`) to the frontmatter of any
-  `.changes/*.md` file:
+  `.changelog/*.md` file:
 
   ```markdown
   ---
   bump: minor
   packages: [root-cms]
+  pr: 1234
   ---
 
   add dark theme to the CMS
   ```
 
-- Or set `"bump": "minor"` (or `"major"`) in `.changes/release.json`.
+- Or set `"bump": "minor"` (or `"major"`) in `.changelog/release.json`.
 
 The version script picks the highest requested bump (`patch` < `minor` <
-`major`) and resets `"bump"` in `.changes/release.json` back to `"patch"` in
+`major`) and resets `"bump"` in `.changelog/release.json` back to `"patch"` in
 the Release PR.
 
 ## Automatic Alpha / Beta Prereleases
@@ -92,8 +95,8 @@ in `package.json`:
    - Commits the bumped `package.json` files on a detached HEAD and pushes only
      the git tag (`v5.0.0-alpha.N`), leaving `main` clean at `5.0.0-alpha.0`.
 
-   During alpha/beta, CI does **not** open a Release PR — any `.changes/*.md`
-   files added in PRs simply accumulate in `.changes/` for the final stable
+   During alpha/beta, CI does **not** open a Release PR — any `.changelog/*.md`
+   files added in PRs simply accumulate in `.changelog/` for the final stable
    changelog.
 
 3. **Move from alpha to beta (or rc):**
@@ -107,7 +110,7 @@ in `package.json`:
    `--tag beta`.
 
 4. **Graduate to stable (`5.0.0`):** Set an explicit `"version"` target in
-   `.changes/release.json`:
+   `.changelog/release.json`:
 
    ```json
    {
@@ -123,8 +126,8 @@ in `package.json`:
    ```
 
    Commit and merge to `main`. CI exits prerelease mode and opens the
-   `release v5.0.0` PR with all accumulated `.changes/*.md` entries compiled
-   into `CHANGELOG.md` and `"version"` removed from `.changes/release.json`.
+   `release v5.0.0` PR with all accumulated `.changelog/*.md` entries compiled
+   into `CHANGELOG.md` and `"version"` removed from `.changelog/release.json`.
    Review/edit the changelog as needed, then merge to publish `5.0.0` to
    `latest`.
 

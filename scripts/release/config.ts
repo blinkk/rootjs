@@ -10,13 +10,16 @@ import path from 'node:path';
 export const ROOT_DIR = path.resolve(import.meta.dirname, '../..');
 
 /** Directory holding pending changelog entries and `release.json`. */
-export const CHANGES_DIR = path.join(ROOT_DIR, '.changes');
+export const CHANGELOG_DIR = path.join(ROOT_DIR, '.changelog');
 
 /** Path to the release configuration file. */
-export const RELEASE_CONFIG_PATH = path.join(CHANGES_DIR, 'release.json');
+export const RELEASE_CONFIG_PATH = path.join(CHANGELOG_DIR, 'release.json');
 
 /** Path to the root changelog file. */
 export const CHANGELOG_PATH = path.join(ROOT_DIR, 'CHANGELOG.md');
+
+/** Base GitHub repository URL used for PR links in `CHANGELOG.md`. */
+export const REPO_URL = 'https://github.com/blinkk/rootjs';
 
 /** Supported semantic version bump levels. */
 export type BumpType = 'patch' | 'minor' | 'major';
@@ -27,7 +30,7 @@ const BUMP_RANK: Record<BumpType, number> = {
   major: 2,
 };
 
-/** Schema for `.changes/release.json`. */
+/** Schema for `.changelog/release.json`. */
 export interface ReleaseConfig {
   /** Package names whose versions are kept in sync and published together. */
   packages: string[];
@@ -166,7 +169,7 @@ export function bumpVersion(currentVersion: string, bump: BumpType): string {
   return `${v.major}.${v.minor}.${v.patch + 1}`;
 }
 
-/** Reads and validates `.changes/release.json`. */
+/** Reads and validates `.changelog/release.json`. */
 export async function readReleaseConfig(
   configPath = RELEASE_CONFIG_PATH
 ): Promise<ReleaseConfig> {
@@ -194,7 +197,7 @@ export async function readReleaseConfig(
   return raw;
 }
 
-/** Writes `.changes/release.json`. */
+/** Writes `.changelog/release.json`. */
 export async function writeReleaseConfig(
   config: ReleaseConfig,
   configPath = RELEASE_CONFIG_PATH

@@ -121,4 +121,4 @@ Release IDs use the `autoSlug` format `{date:YYYYMMDD}-{adjective}-{noun}`, e.g.
 
 ## Changelog
 
-Docs-only changes don't need a `.changes/` entry.
+Docs-only changes don't need a `.changelog/` entry.
