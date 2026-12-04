@@ -6,6 +6,11 @@ are documented in this file.
 
 <!-- releases -->
 
+## 4.7.1 (2026-12-04)
+
+- **root-cms**: disable MiniSearch autoVacuum in SearchIndexService ([#1684](https://github.com/blinkk/rootjs/pull/1684))
+- **root-cms**: surface scheduled doc and release publish failures in CMS UI ([#1686](https://github.com/blinkk/rootjs/pull/1686))
+
 ## 4.7.0 (2026-12-04)
 
 ### Minor Changes
