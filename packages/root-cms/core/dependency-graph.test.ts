@@ -584,39 +584,50 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
         collections: ['Col1', 'Col2', 'Col3', 'Col4'],
       });
       const {cmsClient, createService} = multi;
-      // 99 docs * 4 publish ops = 396 ops in chunk 1; 4 edge ops fill chunk 1
-      // to 400 and commit, while the 5th dep-graph op (_meta) lands in chunk 2.
-      const docIds: string[] = [];
-      const seedPromises: Array<Promise<void>> = [];
-      for (let i = 0; i < 96; i++) {
-        const id = `Col1/doc-${i}`;
-        docIds.push(id);
-        seedPromises.push(seedDoc(cmsClient, id, {title: `Doc ${i}`}));
-      }
-      for (const col of ['Col2', 'Col3', 'Col4']) {
-        const id = `${col}/item`;
-        docIds.push(id);
-        seedPromises.push(
-          seedDoc(cmsClient, id, {author: ref('Authors/alice')})
-        );
-      }
-      await Promise.all(seedPromises);
+      // Seed 4 docs across 4 collections, each referencing enough docs to
+      // exceed the per-batch index-entry budget across 3 edge ops so the
+      // dedicated dep-graph commit splits across 2 chunks.
+      const manyRefs = Array.from({length: 3500}, (_, i) =>
+        ref(`Authors/author-${i}`)
+      );
+      const docIds = ['Col1/item', 'Col2/item', 'Col3/item', 'Col4/item'];
+      await Promise.all(
+        docIds.map((id) => seedDoc(cmsClient, id, {authors: manyRefs}))
+      );
 
       const service = createService();
       await service.rebuildGraph();
       expect((await service.getGraph('published')).edges).toEqual({});
 
-      // Intercept batch commits: allow chunk 1 (containing the edge ops) to
-      // commit, then fail chunk 2.
+      // Intercept batch commits: verify dep-graph ops never share a batch with
+      // doc publish writes, allow dep-graph chunk 1 to commit, then fail
+      // dep-graph chunk 2.
       const origBatch = cmsClient.db.batch.bind(cmsClient.db);
-      let commitCount = 0;
+      let depGraphCommitCount = 0;
+      let mixedBatchSeen = false;
       (cmsClient.db as any).batch = () => {
         const batch = origBatch();
+        let hasDocWrite = false;
+        let hasDepGraphWrite = false;
+        const origSet = batch.set.bind(batch);
+        batch.set = ((docRef: any, ...rest: any[]) => {
+          if (String(docRef?.path || '').includes('/DependencyGraph/')) {
+            hasDepGraphWrite = true;
+          } else {
+            hasDocWrite = true;
+          }
+          return (origSet as any)(docRef, ...rest);
+        }) as typeof batch.set;
         const origCommit = batch.commit.bind(batch);
         batch.commit = async () => {
-          commitCount += 1;
-          if (commitCount === 2) {
-            throw new Error('simulated chunk 2 commit failure');
+          if (hasDocWrite && hasDepGraphWrite) {
+            mixedBatchSeen = true;
+          }
+          if (hasDepGraphWrite) {
+            depGraphCommitCount += 1;
+            if (depGraphCommitCount === 2) {
+              throw new Error('simulated chunk 2 commit failure');
+            }
           }
           return origCommit();
         };
@@ -630,15 +641,17 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
         (cmsClient.db as any).batch = origBatch;
       }
 
-      expect(commitCount).toBe(2);
+      expect(mixedBatchSeen).toBe(false);
+      expect(depGraphCommitCount).toBe(2);
       // Even though chunk 2 threw, chunk 1's edge writes committed, so the
       // local cache must have been invalidated and reload the committed edges.
       const afterPartialCommit = await service.getGraph('published');
-      expect(afterPartialCommit.edges).toEqual({
-        'Col2/item': ['Authors/alice'],
-        'Col3/item': ['Authors/alice'],
-        'Col4/item': ['Authors/alice'],
-      });
+      expect(Object.keys(afterPartialCommit.edges).sort()).toEqual([
+        'Col1/item',
+        'Col2/item',
+      ]);
+      expect(afterPartialCommit.edges['Col1/item']).toHaveLength(3500);
+      expect(afterPartialCommit.edges['Col2/item']).toHaveLength(3500);
     });
 
     it('removes published edges in the unpublish batch (no cron)', async () => {

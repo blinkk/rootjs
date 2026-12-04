@@ -228,30 +228,43 @@ export async function cmsPublishDocs(
     if (!draftData) {
       throw new Error(`doc does not exist: ${docId}`);
     }
-    // Reserve capacity for the doc's writes plus its translations writes (2
-    // per locale doc), and their rollback snapshots, so the doc and its
-    // translations are committed atomically within a single underlying batch.
+    if (testPublishingLocked(draftData)) {
+      throw new Error(`publishing is locked for doc: ${draftData.id}`);
+    }
+    if (testIsArchived(draftData)) {
+      throw new Error(`cannot publish archived doc: ${draftData.id}`);
+    }
     const translationsLocaleDocs = translationsByDocId[docId] || [];
-    const numWrites = 4 + 2 * translationsLocaleDocs.length;
-    const numSnapshots = recorder ? 1 + translationsLocaleDocs.length : 0;
-    batch.ensureCapacity(numWrites + numSnapshots);
-    updatePublishedDocDataInBatch(
-      batch,
+    const groups: Array<(b: MultiBatch) => void> = [];
+    const versionWrite = buildPublishedDocOps(
       docId,
       draftData,
       versionTags,
       options?.publishMessage
     );
-    recorder?.recordDoc(batch, docId);
+    // Keep the doc's draft/published/scheduled writes and rollback snapshot
+    // atomic within a single underlying batch so they share the server
+    // timestamp. The version snapshot and translation locale docs stay in the
+    // same batch when they fit, or split cleanly for very large docs.
+    groups.push((b) => {
+      versionWrite.addCoreOps(b);
+      recorder?.recordDoc(b, docId);
+    });
+    groups.push((b) => {
+      versionWrite.addVersionOp(b);
+    });
     if (v2TranslationsEnabled) {
       const publishedAt = Timestamp.now();
-      addPublishTranslationsOpsToBatch(batch, translationsLocaleDocs, {
-        publishedAt,
-      });
       translationsLocaleDocs.forEach((localeDoc) => {
-        recorder?.recordTranslations(batch, localeDoc.data, publishedAt);
+        groups.push((b) => {
+          addPublishTranslationsOpsToBatch(b, [localeDoc], {
+            publishedAt,
+          });
+          recorder?.recordTranslations(b, localeDoc.data, publishedAt);
+        });
       });
     }
+    batch.addAtomicGroups(groups);
   });
   const commitsBatch = !options?.batch || options?.commitBatch;
   if (commitsBatch) {
@@ -287,30 +300,20 @@ export async function cmsPublishDocs(
 }
 
 /**
- * Adds published doc writes to a batch request. This method does the following:
- * - Updates the "sys" meta data on the draft doc
- * - Removes any previously scheduled docs
- * - Copies the "draft" data to "published" data
+ * Builds the published doc write ops for a single doc:
+ * - `addCoreOps`: updates the draft `sys` metadata, copies draft data to
+ *   `Published`, and deletes any `Scheduled` doc.
+ * - `addVersionOp`: saves a version snapshot under `Drafts/{slug}/Versions`.
  */
-function updatePublishedDocDataInBatch(
-  batch: MultiBatch,
+function buildPublishedDocOps(
   docId: string,
   draftData: CMSDoc,
   versionTags: string[],
   publishMessage?: string
-) {
-  if (testPublishingLocked(draftData)) {
-    throw new Error(`publishing is locked for doc: ${draftData.id}`);
-  }
-
-  if (testIsArchived(draftData)) {
-    throw new Error(`cannot publish archived doc: ${draftData.id}`);
-  }
-
-  // Each published doc adds 4 writes to the batch. Reserve capacity for all
-  // of them so the writes for a single doc are committed atomically.
-  batch.ensureCapacity(4);
-
+): {
+  addCoreOps: (batch: MultiBatch) => void;
+  addVersionOp: (batch: MultiBatch) => void;
+} {
   const projectId = window.__ROOT_CTX.rootConfig.projectId;
   const db = window.firebase.db;
   const [collectionId, slug] = docId.split('/');
@@ -355,13 +358,6 @@ function updatePublishedDocDataInBatch(
   delete sys.scheduledAt;
   delete sys.scheduledBy;
 
-  // Update the "sys" metadata in the draft doc.
-  batch.update(draftDocRef, {sys});
-  // Copy the "draft" data to "published" data.
-  batch.set(publishedDocRef, {...data, sys});
-  // Delete any "scheduled" docs if it exists.
-  batch.delete(scheduledDocRef);
-  // Save a version snapshot of the published doc.
   const versionRef = doc(
     db,
     'Projects',
@@ -386,7 +382,21 @@ function updatePublishedDocDataInBatch(
   if (publishMessage) {
     versionData.publishMessage = publishMessage;
   }
-  batch.set(versionRef, versionData);
+
+  return {
+    addCoreOps(batch: MultiBatch) {
+      // Update the "sys" metadata in the draft doc.
+      batch.update(draftDocRef, {sys});
+      // Copy the "draft" data to "published" data.
+      batch.set(publishedDocRef, {...data, sys});
+      // Delete any "scheduled" docs if it exists.
+      batch.delete(scheduledDocRef);
+    },
+    addVersionOp(batch: MultiBatch) {
+      // Save a version snapshot of the published doc.
+      batch.set(versionRef, versionData);
+    },
+  };
 }
 
 /**

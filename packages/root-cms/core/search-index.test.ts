@@ -4,8 +4,9 @@
  * button — the in-memory MiniSearch portion is what's covered here.
  */
 
+import {Timestamp} from 'firebase-admin/firestore';
 import MiniSearch from 'minisearch';
-import {describe, it, expect} from 'vitest';
+import {describe, it, expect, vi} from 'vitest';
 import * as schema from './schema.js';
 import {extractDocRecords} from './search-extract.js';
 import {
@@ -173,5 +174,92 @@ describe('chunkByUtf8Bytes', () => {
 
   it('returns no chunks for an empty string', () => {
     expect(chunkByUtf8Bytes('', 10)).toEqual([]);
+  });
+});
+
+describe('SearchIndexService incremental vacuum recovery', () => {
+  it('falls back to a full rebuild when MiniSearch.vacuum() throws', async () => {
+    const PageSchema = schema.define({
+      name: 'Page',
+      fields: [schema.string({id: 'title', label: 'Title'})],
+    });
+    const service = Object.create(SearchIndexService.prototype) as any;
+    const initialIndex = new MiniSearch(
+      SearchIndexService.getMiniSearchOptions()
+    );
+    const initialRecords = extractDocRecords(PageSchema, {
+      collection: 'Pages',
+      slug: 'home',
+      fields: {title: 'Initial title'},
+    }).map(withWeight);
+    initialIndex.addAll(initialRecords);
+
+    const existingMeta = {
+      lastRun: Timestamp.fromMillis(1000),
+      generation: 'g1000_abc',
+      shardCount: 1,
+      docMapShardCount: 1,
+      docCount: 1,
+      fieldCount: initialRecords.length,
+      runsSinceVacuum: 24,
+    };
+
+    const fullRebuildResult = {docCount: 1, fieldCount: 1, shardCount: 1};
+    const fullRebuildSpy = vi.fn().mockResolvedValue(fullRebuildResult);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const vacuumSpy = vi
+      .spyOn(MiniSearch.prototype, 'vacuum')
+      .mockRejectedValueOnce(
+        new TypeError("Cannot read properties of undefined (reading 'keys')")
+      );
+
+    Object.assign(service, {
+      projectId: 'test-project',
+      listCollectionIds: vi.fn().mockResolvedValue(['Pages']),
+      readMeta: vi.fn().mockResolvedValue(existingMeta),
+      readShards: vi
+        .fn()
+        .mockResolvedValue(JSON.stringify(initialIndex.toJSON())),
+      readDocMap: vi
+        .fn()
+        .mockResolvedValue({'Pages/home': initialRecords.map((r) => r.id)}),
+      listChangedDocs: vi.fn().mockResolvedValue([
+        {
+          id: 'Pages/home',
+          collection: 'Pages',
+          slug: 'home',
+          fields: {title: 'Updated title'},
+        },
+      ]),
+      loadSchema: vi.fn().mockResolvedValue(PageSchema),
+      isDocIndexable: () => true,
+      db: {
+        collection: () => ({
+          select: () => ({
+            get: async () => [{id: 'home'}],
+          }),
+        }),
+      },
+      fullRebuild: fullRebuildSpy,
+    });
+
+    try {
+      const result = await service.rebuildIndex({force: false});
+      expect(vacuumSpy).toHaveBeenCalledTimes(1);
+      expect(fullRebuildSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('vacuum() failed')
+      );
+      expect(result).toMatchObject({
+        forced: false,
+        skipped: false,
+        docCount: 1,
+        fieldCount: 1,
+        shardCount: 1,
+      });
+    } finally {
+      vacuumSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
   });
 });

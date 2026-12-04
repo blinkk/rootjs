@@ -204,5 +204,153 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
         .get();
       expect(published.data()?.sys?.publishedBy).toBe('cli@example.com');
     });
+
+    it(
+      'publishScheduledReleases() splits large nested docs across batches under Firestore index-entry limits (issue #1670)',
+      {timeout: 60000},
+      async () => {
+        const projectId = 'large-docs-release-test';
+        const client = createTestClient(db, projectId);
+        const releaseId = 'large-docs-release';
+        const numLargeDocs = 14;
+        const slugs = Array.from(
+          {length: numLargeDocs},
+          (_, i) => `large-page-${i}`
+        );
+        const docIds = slugs.map((slug) => `pages/${slug}`);
+
+        // Build deeply nested marshaled CMS fields (~1,600 leaf values =>
+        // ~3,200 index entries per copy; across 14 docs x 3 copies that would
+        // be ~134,000 index entries in a single batch).
+        const makeLargeFields = (docIndex: number) => {
+          const sections: Record<string, any> = {_array: [] as string[]};
+          for (let s = 0; s < 40; s++) {
+            const sectionKey = `sec_${s}`;
+            sections._array.push(sectionKey);
+            const items: Record<string, any> = {_array: [] as string[]};
+            for (let k = 0; k < 8; k++) {
+              const itemKey = `item_${k}`;
+              items._array.push(itemKey);
+              items[itemKey] = {
+                title: `Doc ${docIndex} Section ${s} Item ${k}`,
+                subtitle: `Subtitle ${docIndex}-${s}-${k}`,
+                body: `Body text for doc ${docIndex}, section ${s}, item ${k}.`,
+                ctaLabel: `Learn more ${k}`,
+                ctaHref: `/docs/${docIndex}/${s}/${k}`,
+              };
+            }
+            sections[sectionKey] = {
+              _type: 'CardGrid',
+              heading: `Section ${s}`,
+              items,
+            };
+          }
+          return {title: `Large Page ${docIndex}`, sections};
+        };
+
+        // Seed both Drafts and existing Published docs so the release creates
+        // full-sized rollback snapshots alongside Published and Version writes.
+        for (let i = 0; i < slugs.length; i++) {
+          const slug = slugs[i];
+          const fields = makeLargeFields(i);
+          const now = Timestamp.now();
+          await db
+            .doc(`Projects/${projectId}/Collections/pages/Drafts/${slug}`)
+            .set({
+              id: `pages/${slug}`,
+              collection: 'pages',
+              slug,
+              sys: {
+                createdAt: now,
+                createdBy: 'seed@example.com',
+                modifiedAt: now,
+                modifiedBy: 'seed@example.com',
+              },
+              fields,
+            });
+          await db
+            .doc(`Projects/${projectId}/Collections/pages/Published/${slug}`)
+            .set({
+              id: `pages/${slug}`,
+              collection: 'pages',
+              slug,
+              sys: {
+                createdAt: now,
+                createdBy: 'seed@example.com',
+                modifiedAt: now,
+                modifiedBy: 'seed@example.com',
+                publishedAt: now,
+                publishedBy: 'seed@example.com',
+              },
+              fields,
+            });
+        }
+
+        const releaseRef = db.doc(
+          `Projects/${projectId}/Releases/${releaseId}`
+        );
+        await releaseRef.set({
+          id: releaseId,
+          docIds,
+          createdAt: Timestamp.now(),
+          createdBy: 'scheduler@example.com',
+          scheduledAt: Timestamp.fromMillis(Date.now() - 1000),
+          scheduledBy: 'scheduler@example.com',
+        });
+
+        // Spy on `db.batch()` to count underlying WriteBatch commits.
+        const origBatch = db.batch.bind(db);
+        let commitCount = 0;
+        const origBatchFn = db.batch;
+        (db as any).batch = () => {
+          const batch = origBatch();
+          const origCommit = batch.commit.bind(batch);
+          batch.commit = async () => {
+            commitCount += 1;
+            return origCommit();
+          };
+          return batch;
+        };
+        try {
+          await client.publishScheduledReleases();
+        } finally {
+          (db as any).batch = origBatchFn;
+        }
+
+        // Must have split across many batches rather than attempting 1 commit.
+        expect(commitCount).toBeGreaterThanOrEqual(numLargeDocs);
+
+        // Verify all 14 docs were published and have matching rollback
+        // snapshot timestamps (confirming Published + RollbackSnapshot stayed
+        // atomic in the same WriteBatch).
+        const publishedSnap = await db
+          .collection(`Projects/${projectId}/Collections/pages/Published`)
+          .get();
+        expect(publishedSnap.size).toBe(numLargeDocs);
+
+        const firstPublished = (
+          await db
+            .doc(
+              `Projects/${projectId}/Collections/pages/Published/large-page-0`
+            )
+            .get()
+        ).data()!;
+        const firstSnapshot = (
+          await db
+            .doc(
+              `Projects/${projectId}/Releases/${releaseId}/RollbackSnapshots/doc:pages--large-page-0`
+            )
+            .get()
+        ).data()!;
+        expect(firstPublished.sys.publishedBy).toBe('scheduler@example.com');
+        expect(firstSnapshot._rollback.releasedAt.toMillis()).toBe(
+          firstPublished.sys.publishedAt.toMillis()
+        );
+
+        const release = (await releaseRef.get()).data()!;
+        expect(release.publishedAt).toBeDefined();
+        expect(release.scheduledAt).toBeUndefined();
+      }
+    );
   }
 );

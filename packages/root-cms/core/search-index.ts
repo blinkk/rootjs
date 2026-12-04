@@ -166,6 +166,13 @@ type DocMap = Record<string, string[]>;
 class MissingShardError extends Error {}
 
 /**
+ * Thrown when a persisted search index shard, doc map, or deserialized
+ * MiniSearch radix tree is corrupt or fails during vacuuming. Incremental
+ * rebuilds catch this and self-heal via a clean full rebuild.
+ */
+class CorruptIndexError extends Error {}
+
+/**
  * Splits a string into chunks of at most `maxBytes` when encoded as UTF-8,
  * without separating the two halves of a surrogate pair. Firestore's limits are
  * in bytes, so chunking by chars would overflow on non-Latin content.
@@ -400,7 +407,18 @@ export class SearchIndexService {
       (_, i) => `${meta.generation}-docmap-${i}`
     );
     const json = await this.readChunks(docIds);
-    return json ? (JSON.parse(json) as DocMap) : {};
+    if (!json) {
+      return {};
+    }
+    try {
+      return JSON.parse(json) as DocMap;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new CorruptIndexError(
+        `searchIndex: corrupt doc map (generation ${meta.generation ?? 'legacy'}): ${msg}. ` +
+          'Rebuild the search index from Settings -> Site Admin or run the cron job to recover.'
+      );
+    }
   }
 
   /** Reads all index shards and returns the MiniSearch JSON string. */
@@ -637,7 +655,10 @@ export class SearchIndexService {
       try {
         map = meta ? await this.readDocMap(meta) : {};
       } catch (err) {
-        if (err instanceof MissingShardError) {
+        if (
+          err instanceof MissingShardError ||
+          err instanceof CorruptIndexError
+        ) {
           // Let `rebuildIndex()` repair the index.
           return true;
         }
@@ -710,7 +731,10 @@ export class SearchIndexService {
     try {
       result = await this.incrementalRebuild(collectionIds, meta, startedAt);
     } catch (err) {
-      if (!(err instanceof MissingShardError)) {
+      if (
+        !(err instanceof MissingShardError) &&
+        !(err instanceof CorruptIndexError)
+      ) {
         throw err;
       }
       console.warn(`${err.message}; rebuilding the search index from scratch`);
@@ -790,9 +814,7 @@ export class SearchIndexService {
   ) {
     // Load the existing index.
     const json = await this.readShards(meta);
-    const index = json
-      ? MiniSearch.loadJSON(json, MINISEARCH_OPTIONS)
-      : new MiniSearch(MINISEARCH_OPTIONS);
+    const index = this.loadMiniSearch(json, meta);
     const docMap = await this.readDocMap(meta);
 
     const lastRun = meta.lastRun;
@@ -886,8 +908,15 @@ export class SearchIndexService {
 
     let runsSinceVacuum = (meta.runsSinceVacuum || 0) + 1;
     if (runsSinceVacuum >= VACUUM_EVERY_N_RUNS) {
-      await index.vacuum();
-      runsSinceVacuum = 0;
+      try {
+        await index.vacuum();
+        runsSinceVacuum = 0;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new CorruptIndexError(
+          `searchIndex: vacuum() failed (generation ${meta.generation ?? 'legacy'}): ${msg}`
+        );
+      }
     }
 
     let docCount = 0;
@@ -933,7 +962,8 @@ export class SearchIndexService {
       // which case `_meta` now points at the new one.
       const latest = await this.readMeta();
       if (
-        !(err instanceof MissingShardError) ||
+        (!(err instanceof MissingShardError) &&
+          !(err instanceof CorruptIndexError)) ||
         !latest ||
         latest.generation === meta.generation
       ) {
@@ -946,11 +976,28 @@ export class SearchIndexService {
 
   private async loadIndex(meta: SearchIndexMeta): Promise<CachedIndex> {
     const json = await this.readShards(meta);
-    const index = json
-      ? MiniSearch.loadJSON(json, MINISEARCH_OPTIONS)
-      : new MiniSearch(MINISEARCH_OPTIONS);
+    const index = this.loadMiniSearch(json, meta);
     const docMap = await this.readDocMap(meta);
     return {index, meta, docMap};
+  }
+
+  /**
+   * Deserializes a MiniSearch index from shard JSON, throwing
+   * `CorruptIndexError` with recovery guidance if the payload is malformed.
+   */
+  private loadMiniSearch(json: string, meta: SearchIndexMeta): MiniSearch {
+    if (!json) {
+      return new MiniSearch(MINISEARCH_OPTIONS);
+    }
+    try {
+      return MiniSearch.loadJSON(json, MINISEARCH_OPTIONS);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new CorruptIndexError(
+        `searchIndex: failed to load index (generation ${meta.generation ?? 'legacy'}): ${msg}. ` +
+          'Rebuild the search index from Settings -> Site Admin or run the cron job to recover.'
+      );
+    }
   }
 
   /** Runs a query against the loaded index. */
