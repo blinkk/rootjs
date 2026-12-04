@@ -66,6 +66,10 @@ class CliRunner {
         '--force',
         'overwrite live Firestore rules even if custom rules lack Root CMS markers'
       )
+      .option(
+        '--skip-permission-check',
+        'release the Storage rules even if the rootCmsServer role lacks firebaseauth.users.update'
+      )
       .action(initFirebase);
     program
       .command('update-firebase-security-rules')
@@ -77,6 +81,10 @@ class CliRunner {
       .option(
         '--force',
         'overwrite live Firestore rules even if custom rules lack Root CMS markers'
+      )
+      .option(
+        '--skip-permission-check',
+        'release the Storage rules even if the rootCmsServer role lacks firebaseauth.users.update'
       )
       .action(updateFirebaseSecurityRules);
     program

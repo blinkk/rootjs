@@ -256,7 +256,22 @@ export interface ApplyStorageSecurityRulesResult {
   previousVersion: number | null;
   preservedCustomRules: boolean;
   bucket: string;
-  status: MergeRulesResult['status'] | 'forced' | 'unchanged';
+  /** `skipped` means `beforeRelease` declined and the live rules were kept. */
+  status: MergeRulesResult['status'] | 'forced' | 'unchanged' | 'skipped';
+}
+
+/** Options for {@link applyStorageSecurityRules}. */
+export interface ApplyStorageSecurityRulesOptions {
+  bucket: string;
+  force?: boolean;
+  /**
+   * Called right before new rules are released (not when the live rules are
+   * already up to date). Returning `false` leaves the live rules as-is.
+   */
+  beforeRelease?: (info: {
+    version: number;
+    previousVersion: number | null;
+  }) => boolean | Promise<boolean>;
 }
 
 /**
@@ -266,7 +281,7 @@ export interface ApplyStorageSecurityRulesResult {
  */
 export async function applyStorageSecurityRules(
   projectId: string,
-  options: {bucket: string; force?: boolean}
+  options: ApplyStorageSecurityRulesOptions
 ): Promise<ApplyStorageSecurityRulesResult> {
   const {bucket} = options;
   const securityRules = getSecurityRules(getSecurityRulesApp(projectId));
@@ -299,6 +314,14 @@ export async function applyStorageSecurityRules(
 
   if (currentSource !== null && currentSource === nextSource) {
     status = 'unchanged';
+  } else if (
+    options.beforeRelease &&
+    !(await options.beforeRelease({
+      version: STORAGE_RULES_VERSION,
+      previousVersion: mergeResult.previousVersion,
+    }))
+  ) {
+    status = 'skipped';
   } else {
     await securityRules.releaseStorageRulesetFromSource(nextSource, bucket);
   }
