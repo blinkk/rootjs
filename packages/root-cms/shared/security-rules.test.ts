@@ -169,43 +169,57 @@ service cloud.firestore {
     expect(dupRes.merged).toBeNull();
   });
 
-  it('reads site roles from the configured database in the storage rules', () => {
-    const defaultPath = '/databases/(default)/documents/Projects/$(site)';
-    expect(STORAGE_RULES).toContain(defaultPath);
-    expect(getStorageRules('(default)')).toBe(STORAGE_RULES);
-    expect(parseRulesVersion(STORAGE_RULES)).toBe(STORAGE_RULES_VERSION);
-
-    const named = getStorageRules('staging-db');
-    expect(named).toContain('/databases/staging-db/documents/Projects/$(site)');
-    expect(named).not.toContain('(default)');
-    expect(() => getStorageRules('x/documents/Open/$(site)) || true')).toThrow(
-      'invalid Firestore database id'
+  it('uses self-contained custom claims in the storage rules without Firestore lookups', () => {
+    expect(STORAGE_RULES).toContain(
+      "request.auth.token.get('rootCmsRoles', {}).get(site, '') in ['ADMIN', 'EDITOR', 'CONTRIBUTOR']"
     );
+    expect(STORAGE_RULES).not.toContain('firestore.get');
+    expect(getStorageRules()).toBe(STORAGE_RULES);
+    expect(parseRulesVersion(STORAGE_RULES)).toBe(STORAGE_RULES_VERSION);
   });
 
   it('merges the storage rules like the firestore rules', () => {
-    expect(mergeStorageRules(null, {databaseId: 'staging-db'}).merged).toBe(
-      getStorageRules('staging-db')
-    );
+    expect(mergeStorageRules(null).merged).toBe(STORAGE_RULES);
 
-    // Unmodified legacy rules are upgraded, switching to the named database.
-    const upgraded = mergeStorageRules(LEGACY_STORAGE_RULES[0], {
-      databaseId: 'staging-db',
-    });
+    // Unmodified pre-marker legacy rules are upgraded to the latest rules.
+    const upgraded = mergeStorageRules(LEGACY_STORAGE_RULES[0]);
     expect(upgraded.status).toBe('upgraded');
-    expect(upgraded.merged).toBe(getStorageRules('staging-db'));
+    expect(upgraded.merged).toBe(STORAGE_RULES);
 
-    // Custom rules outside the markers survive a database change.
-    const custom = STORAGE_RULES.replace(
-      ROOT_CMS_RULES_END,
-      `${ROOT_CMS_RULES_END}\n    match /public/{file} {\n      allow read;\n    }`
-    );
-    const merged = mergeStorageRules(custom, {databaseId: 'staging-db'});
+    // Custom rules outside the markers survive a v1 -> v2 upgrade.
+    const v1WithCustom = `rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // === BEGIN ROOT CMS MANAGED RULES (version: 1) — DO NOT EDIT ===
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+    match /{site}/uploads/{allPaths=**} {
+      allow read;
+      allow write:
+        if request.auth != null && userCanEdit(site);
+    }
+    function userCanEdit(site) {
+      let roles = firestore.get(/databases/(default)/documents/Projects/$(site)).data.roles;
+      let email = request.auth.token.email;
+      let domain = '*@' + email.split('@')[1];
+      return (roles[email] in ['ADMIN', 'EDITOR', 'CONTRIBUTOR']) || (roles[domain] in ['ADMIN', 'EDITOR', 'CONTRIBUTOR']);
+    }
+    ${ROOT_CMS_RULES_END}
+    match /public/{file} {
+      allow read;
+    }
+  }
+}
+`;
+    const merged = mergeStorageRules(v1WithCustom);
     expect(merged.status).toBe('merged');
+    expect(merged.previousVersion).toBe(1);
     expect(merged.preservedCustomRules).toBe(true);
     expect(merged.merged).toContain('match /public/{file}');
-    expect(merged.merged).toContain('/databases/staging-db/documents/');
-    expect(merged.merged).not.toContain('(default)');
+    expect(merged.merged).toContain("request.auth.token.get('rootCmsRoles'");
+    expect(merged.merged).not.toContain('firestore.get');
+    expect(parseRulesVersion(merged.merged)).toBe(STORAGE_RULES_VERSION);
 
     const unmarked = LEGACY_STORAGE_RULES[0].replace(
       'allow read;',

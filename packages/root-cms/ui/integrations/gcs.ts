@@ -14,6 +14,7 @@ import {
   normalizeExt,
   type UploadedFile,
 } from '../../shared/assets.js';
+import {ensureStorageRoleClaim} from '../app/session.js';
 
 export {
   GCI_SUPPORTED_EXTS,
@@ -61,6 +62,7 @@ export async function uploadFileToGCS(
     }
   }
 
+  await ensureStorageRoleClaim(window.firebase.user, projectId);
   const task = uploadBytesResumable(gcsRef, file);
 
   // Throw if the file upload stalls for more than 10 seconds.
@@ -124,6 +126,10 @@ export async function deleteFileFromGCS(gcsPath: string): Promise<void> {
     fileRef = storageRef(storage, gcsPath);
   }
 
+  await ensureStorageRoleClaim(
+    window.firebase.user,
+    window.__ROOT_CTX?.rootConfig?.projectId
+  );
   await deleteObject(fileRef);
   console.log(`deleted ${gcsPath}`);
 }

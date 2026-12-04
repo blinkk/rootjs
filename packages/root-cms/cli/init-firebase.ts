@@ -78,7 +78,6 @@ export async function initFirebase(options: InitFirebaseOptions) {
   const storageVersion = await updateStorageSecurityRules({
     gcpProjectId,
     bucket: cmsPluginOptions.firebaseConfig.storageBucket,
-    databaseId,
     force: options.force,
   });
   if (storageVersion !== null) {

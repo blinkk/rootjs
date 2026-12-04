@@ -101,9 +101,34 @@ when they exactly match the rules from an earlier Root.js CMS version;
 otherwise merge them by hand or pass `--force` to overwrite them.
 
 The same command updates the Firebase Storage rules for
-`firebaseConfig.storageBucket`, which authorize uploads against the site's
-`roles`. When `firebaseConfig.databaseId` is set, the Storage rules read the
-roles from that database instead of `(default)`.
+`firebaseConfig.storageBucket`. Storage rules are self-contained (they do not
+read from Firestore) and authorize uploads under `{site}/uploads/**` using the
+`rootCmsRoles` custom claim synced onto the user's Firebase Auth token at
+sign-in:
+
+```
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // === BEGIN ROOT CMS MANAGED RULES (version: 2) — DO NOT EDIT ===
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    match /{site}/uploads/{allPaths=**} {
+      allow read;
+      allow write:
+        if request.auth != null
+        && request.auth.token.get('rootCmsRoles', {}).get(site, '') in ['ADMIN', 'EDITOR', 'CONTRIBUTOR'];
+    }
+    // === END ROOT CMS MANAGED RULES ===
+  }
+}
+```
+
+Ensure the CMS server's service account has `firebaseauth.users.update` (included
+in the `rootCmsServer` role created by `root-cms setup`) so it can stamp the
+`rootCmsRoles` custom claim.
 
 In Firestore, add a document at `Projects/<yourprojectid>` with a value of `{roles: {"youremail@yourdomain.tld": "ADMIN"}}`.
 

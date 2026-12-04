@@ -447,6 +447,11 @@ async function createSession(user: User): Promise<SessionResult> {
           : 'Login failed.',
       };
     }
+    if (data.claimsUpdated) {
+      // Refresh the cached ID token so Storage uploads work immediately after
+      // redirecting into the CMS.
+      await user.getIdToken(true);
+    }
     if (user.email) {
       setLastSignIn(user.email);
     }

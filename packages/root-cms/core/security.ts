@@ -13,9 +13,11 @@ import {
   FIRESTORE_RULES_VERSION,
   MergeFirestoreRulesResult,
   MergeRulesResult,
+  ROOT_CMS_ROLES_CLAIM,
   ROOT_CMS_RULES_END,
   ROOT_CMS_RULES_START,
   STORAGE_RULES,
+  STORAGE_RULES_MANAGED_BLOCK,
   STORAGE_RULES_VERSION,
   SecurityRulesVersionDoc,
   getFirestoreConsoleRulesUrl,
@@ -32,9 +34,11 @@ export {
   FIRESTORE_RULES,
   FIRESTORE_RULES_MANAGED_BLOCK,
   FIRESTORE_RULES_VERSION,
+  ROOT_CMS_ROLES_CLAIM,
   ROOT_CMS_RULES_END,
   ROOT_CMS_RULES_START,
   STORAGE_RULES,
+  STORAGE_RULES_MANAGED_BLOCK,
   STORAGE_RULES_VERSION,
   getFirestoreConsoleRulesUrl,
   getFirestoreRulesReleaseId,
@@ -252,23 +256,19 @@ export interface ApplyStorageSecurityRulesResult {
   previousVersion: number | null;
   preservedCustomRules: boolean;
   bucket: string;
-  /** Firestore database the released rules read site roles from. */
-  databaseId: string;
   status: MergeRulesResult['status'] | 'forced' | 'unchanged';
 }
 
 /**
  * Updates the Firebase Storage security rules for `options.bucket` to the
- * latest Root.js CMS rules, which read site roles from the Firestore database
- * `options.databaseId` (defaults to `'(default)'`). Custom rules are handled
- * the same way as in {@link applySecurityRules}.
+ * latest Root.js CMS rules. Custom rules are handled the same way as in
+ * {@link applySecurityRules}.
  */
 export async function applyStorageSecurityRules(
   projectId: string,
-  options: {bucket: string; databaseId?: string; force?: boolean}
+  options: {bucket: string; force?: boolean}
 ): Promise<ApplyStorageSecurityRulesResult> {
   const {bucket} = options;
-  const databaseId = normalizeFirestoreDatabaseId(options.databaseId);
   const securityRules = getSecurityRules(getSecurityRulesApp(projectId));
   let currentSource: string | null;
   try {
@@ -281,14 +281,14 @@ export async function applyStorageSecurityRules(
     }
     currentSource = null;
   }
-  const mergeResult = mergeStorageRules(currentSource, {databaseId});
+  const mergeResult = mergeStorageRules(currentSource);
 
   let nextSource: string;
   let status: ApplyStorageSecurityRulesResult['status'] = mergeResult.status;
   if (mergeResult.merged !== null) {
     nextSource = mergeResult.merged;
   } else if (options.force) {
-    nextSource = getStorageRules(databaseId);
+    nextSource = STORAGE_RULES;
     status = 'forced';
   } else {
     throw new SecurityRulesMergeError(
@@ -308,7 +308,6 @@ export async function applyStorageSecurityRules(
     previousVersion: mergeResult.previousVersion,
     preservedCustomRules: mergeResult.preservedCustomRules,
     bucket,
-    databaseId,
     status,
   };
 }

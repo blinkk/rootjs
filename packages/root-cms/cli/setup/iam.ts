@@ -16,9 +16,10 @@ export const SERVER_ROLE_PERMISSIONS = [
   'datastore.entities.list',
   'datastore.entities.update',
   'datastore.indexes.list',
-  // Firebase Auth token checks and session cookies.
+  // Firebase Auth token checks, custom claims (Storage ACLs), and session cookies.
   'firebaseauth.users.createSession',
   'firebaseauth.users.get',
+  'firebaseauth.users.update',
   // Uploads and file reads.
   'storage.objects.create',
   'storage.objects.delete',

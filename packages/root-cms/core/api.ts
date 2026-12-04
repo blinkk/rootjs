@@ -35,6 +35,7 @@ import {
   transformTranslations,
   translateString,
 } from './ai.js';
+import {syncUserRoleClaimsByEmail} from './auth-claims.js';
 import {type CMSCheck} from './checks.js';
 import {RootCMSClient, UserRole, parseDocId, unmarshalData} from './client.js';
 import {CronStatusService} from './cron-status.js';
@@ -1151,6 +1152,68 @@ export function api(server: Server, options: ApiOptions) {
       } catch (err) {
         console.error(err.stack || err);
         res.status(500).json({success: false, error: 'UNKNOWN'});
+      }
+    }
+  );
+
+  /**
+   * Syncs the `rootCmsRoles` Firebase Auth custom claim for a list of user
+   * emails against the site's current Firestore ACL. Called after an admin
+   * updates project sharing settings so Storage upload permissions reflect the
+   * change without waiting for a fresh sign-in. ADMIN-only.
+   */
+  server.use(
+    '/cms/api/users.sync_claims',
+    async (req: Request, res: Response) => {
+      if (
+        req.method !== 'POST' ||
+        !String(req.get('content-type')).startsWith('application/json')
+      ) {
+        res.status(400).json({success: false, error: 'BAD_REQUEST'});
+        return;
+      }
+
+      const cmsClient = new RootCMSClient(req.rootConfig!);
+      const adminEmail = await verifyAdminRequest(req, res, cmsClient);
+      if (!adminEmail) {
+        return;
+      }
+
+      const rawEmails = Array.isArray(req.body?.emails) ? req.body.emails : [];
+      const emails = rawEmails
+        .filter((e: unknown): e is string => typeof e === 'string')
+        .slice(0, 100);
+      if (emails.length === 0) {
+        res.status(200).json({success: true, updated: 0});
+        return;
+      }
+
+      try {
+        const snapshot = await cmsClient.db
+          .doc(`Projects/${cmsClient.projectId}`)
+          .get();
+        const acl: Record<string, string> = snapshot.data()?.roles || {};
+        const auth = getAuth(cmsClient.app);
+        const updated = await syncUserRoleClaimsByEmail(
+          auth,
+          emails,
+          cmsClient.projectId,
+          (email) => {
+            if (email in acl) {
+              return acl[email] || null;
+            }
+            const domain = email.split('@').at(-1);
+            const wildcard = domain ? `*@${domain}` : '';
+            if (wildcard && wildcard in acl) {
+              return acl[wildcard] || null;
+            }
+            return null;
+          }
+        );
+        res.status(200).json({success: true, updated});
+      } catch (err: any) {
+        console.warn('failed to sync user claims:', err?.message || err);
+        res.status(200).json({success: true, updated: 0});
       }
     }
   );
