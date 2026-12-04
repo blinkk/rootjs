@@ -158,17 +158,58 @@ export async function syncUserRoleClaim(
   }
 }
 
+/** Outcome of syncing role claims for a set of Firebase Auth users. */
+export interface SyncRoleClaimsResult {
+  /** Number of users whose custom claims were rewritten. */
+  updated: number;
+  /**
+   * Number of users whose claims could not be brought in line with the ACL
+   * (Auth API error or the 1,000-byte custom claims cap). A non-zero value
+   * means some users may still hold a stale role claim.
+   */
+  failed: number;
+}
+
+/**
+ * Resolves the role an email has in a project ACL (`Projects/{id}.roles`):
+ * the exact email entry wins, then the `*@domain` wildcard entry. Mirrors
+ * `RootCMSClient.getUserAcl()`.
+ */
+export function resolveRoleFromAcl(
+  acl: Record<string, unknown> | undefined | null,
+  email: string | undefined | null
+): string | null {
+  if (!isPlainObject(acl) || !email) {
+    return null;
+  }
+  const toRole = (value: unknown) =>
+    typeof value === 'string' && value ? value : null;
+  if (Object.hasOwn(acl, email)) {
+    return toRole(acl[email]);
+  }
+  if (!email.includes('@')) {
+    return null;
+  }
+  const domain = email.split('@').at(-1);
+  const wildcard = `*@${domain}`;
+  if (domain && Object.hasOwn(acl, wildcard)) {
+    return toRole(acl[wildcard]);
+  }
+  return null;
+}
+
 /**
  * Syncs `rootCmsRoles[siteId]` custom claims for a batch of email addresses
  * after an admin updates project sharing settings. Wildcard entries
- * (`*@domain`) and emails without a Firebase Auth account are skipped.
+ * (`*@domain`) and emails without a Firebase Auth account are skipped; use
+ * `reconcileUserRoleClaims()` to apply wildcard changes.
  */
 export async function syncUserRoleClaimsByEmail(
   auth: Pick<Auth, 'getUserByEmail' | 'getUser' | 'setCustomUserClaims'>,
   emails: string[],
   siteId: string,
   resolveRole: (email: string) => string | null
-): Promise<number> {
+): Promise<SyncRoleClaimsResult> {
   const uniqueEmails = Array.from(
     new Set(
       emails
@@ -176,7 +217,7 @@ export async function syncUserRoleClaimsByEmail(
         .filter((e) => e && !e.startsWith('*@') && e.includes('@'))
     )
   );
-  let updatedCount = 0;
+  const result: SyncRoleClaimsResult = {updated: 0, failed: 0};
   for (const email of uniqueEmails) {
     try {
       const userRecord = await auth.getUserByEmail(email).catch((err: any) => {
@@ -194,18 +235,70 @@ export async function syncUserRoleClaimsByEmail(
         console.warn(
           `skipping custom claim sync for ${email} on site ${siteId}: custom claims exceed ${MAX_CUSTOM_CLAIMS_BYTES} bytes`
         );
+        result.failed++;
         continue;
       }
       if (next.changed) {
         await auth.setCustomUserClaims(userRecord.uid, next.claims);
-        updatedCount++;
+        result.updated++;
       }
     } catch (err: any) {
       console.warn(
         `failed to sync Storage role claim for ${email} on site "${siteId}":`,
         err?.message || err
       );
+      result.failed++;
     }
   }
-  return updatedCount;
+  return result;
+}
+
+/**
+ * Reconciles every existing `rootCmsRoles[siteId]` custom claim against the
+ * project ACL. Pages through all Firebase Auth users and, for each one that
+ * holds a claim for `siteId`, recomputes the role from `acl` and removes or
+ * rewrites the claim when it no longer matches.
+ *
+ * This is what makes revocation take effect when a `*@domain` wildcard entry
+ * is removed or downgraded, since the affected users can't be enumerated from
+ * the ACL. Users without a claim are left alone (their claim is stamped on
+ * their next sign-in), so the number of writes is bounded by the number of
+ * users who have signed in to the CMS. A failure on one user is counted in
+ * `failed` and doesn't abort the rest; a failure to list users throws.
+ */
+export async function reconcileUserRoleClaims(
+  auth: Pick<Auth, 'listUsers' | 'setCustomUserClaims'>,
+  siteId: string,
+  acl: Record<string, unknown> | undefined | null
+): Promise<SyncRoleClaimsResult> {
+  const result: SyncRoleClaimsResult = {updated: 0, failed: 0};
+  let pageToken: string | undefined;
+  do {
+    const page = await auth.listUsers(1000, pageToken);
+    for (const user of page.users) {
+      if (!getRoleFromTokenClaims(user.customClaims, siteId)) {
+        continue;
+      }
+      // Sign-in requires a verified email, so an unverified one has no role.
+      const role = user.emailVerified
+        ? resolveRoleFromAcl(acl, user.email)
+        : null;
+      const next = buildNextCustomClaims(user.customClaims, siteId, role);
+      if (!next.changed) {
+        continue;
+      }
+      try {
+        await auth.setCustomUserClaims(user.uid, next.claims);
+        result.updated++;
+      } catch (err: any) {
+        console.warn(
+          `failed to reconcile Storage role claim for uid ${user.uid} on site "${siteId}":`,
+          err?.message || err
+        );
+        result.failed++;
+      }
+    }
+    pageToken = page.pageToken || undefined;
+  } while (pageToken);
+  return result;
 }

@@ -169,9 +169,11 @@ service firebase.storage {
 }
 ```
 
-Ensure the CMS server's service account has `firebaseauth.users.update` (included
-in the `rootCmsServer` role created by `root-cms setup`) so it can stamp the
-`rootCmsRoles` custom claim.
+Ensure the CMS server's service account has `firebaseauth.users.update` and
+`firebaseauth.users.get` (both included in the `rootCmsServer` role created by
+`root-cms setup`) so it can stamp the `rootCmsRoles` custom claim, and list
+users to revoke the claim when a `*@domain` entry is removed or downgraded in
+the sharing settings.
 
 In Firestore, add a document at `Projects/<yourprojectid>` with a value of `{roles: {"youremail@yourdomain.tld": "ADMIN"}}`.
 

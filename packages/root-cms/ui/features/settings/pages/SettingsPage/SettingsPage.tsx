@@ -34,7 +34,7 @@ import {CronFailures} from '../../../logs/components/CronFailures/CronFailures.j
 import {refreshCronFailures} from '../../../logs/cron-failures.js';
 import {useSearchIndexStatus} from '../../../search/useGlobalSearch.js';
 import {useProjectRoles} from '../../../users/useProjectRoles.js';
-import {resetUserSignIn} from '../../../users/users.js';
+import {resetUserSignIn, syncUserClaims} from '../../../users/users.js';
 import {UserSelect} from '../../../users/UserSelect/UserSelect.js';
 import {useSignInStatuses} from '../../../users/useSignInStatus.js';
 import {PermissionGroupsBox} from '../../components/PermissionGroupsBox/PermissionGroupsBox.js';
@@ -588,23 +588,25 @@ function ShareSection() {
         );
       }
 
+      // Sync Storage role claims for every changed entry. Wildcard entries
+      // (`*@domain`) are included so the server reconciles existing claims.
+      // The sync runs in the background and never blocks the save itself.
       const changedEmails = Array.from(
         new Set([
           ...Object.keys(savedRoles),
           ...Object.keys(derivedProjectRoles),
         ])
-      ).filter(
-        (email) =>
-          !email.startsWith('*@') &&
-          savedRoles[email] !== derivedProjectRoles[email]
-      );
+      ).filter((email) => savedRoles[email] !== derivedProjectRoles[email]);
       if (changedEmails.length > 0) {
-        fetch('/cms/api/users.sync_claims', {
-          method: 'POST',
-          headers: {'content-type': 'application/json'},
-          body: JSON.stringify({emails: changedEmails}),
-        }).catch((err) => {
+        syncUserClaims(changedEmails).catch((err) => {
           console.warn('failed to sync user claims:', err);
+          showNotification({
+            title: 'File upload permissions may be out of date',
+            message:
+              'Sharing settings were saved, but syncing file upload permissions failed. Removed or downgraded users may still be able to upload or delete files until they sign in again. Check the server logs for details.',
+            color: 'yellow',
+            autoClose: false,
+          });
         });
       }
 

@@ -1,6 +1,8 @@
 import {describe, expect, it, vi} from 'vitest';
 import {
   buildNextCustomClaims,
+  reconcileUserRoleClaims,
+  resolveRoleFromAcl,
   syncUserRoleClaim,
   syncUserRoleClaimsByEmail,
 } from './auth-claims.js';
@@ -151,10 +153,161 @@ describe('auth-claims', () => {
       'www',
       (email) => (email === 'adam@example.com' ? 'ADMIN' : null)
     );
-    expect(count).toBe(2);
+    expect(count).toEqual({updated: 2, failed: 0});
     expect(auth.setCustomUserClaims).toHaveBeenCalledWith('u1', {
       rootCmsRoles: {www: 'ADMIN'},
     });
     expect(auth.setCustomUserClaims).toHaveBeenCalledWith('u2', {});
+  });
+
+  it('reports users whose claims could not be synced by email', async () => {
+    const auth = {
+      getUserByEmail: vi.fn(async (email: string) => ({
+        uid: email,
+        customClaims: {rootCmsRoles: {www: 'EDITOR'}},
+      })),
+      getUser: vi.fn(),
+      setCustomUserClaims: vi.fn(async (uid: string) => {
+        if (uid === 'bad@example.com') {
+          throw new Error('permission denied');
+        }
+      }),
+    };
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await syncUserRoleClaimsByEmail(
+      auth as any,
+      ['bad@example.com', 'good@example.com'],
+      'www',
+      () => null
+    );
+    warnSpy.mockRestore();
+    expect(res).toEqual({updated: 1, failed: 1});
+  });
+
+  it('resolves ACL roles by exact email first, then wildcard domain', () => {
+    const acl = {
+      'adam@example.com': 'ADMIN',
+      '*@example.com': 'VIEWER',
+    };
+    expect(resolveRoleFromAcl(acl, 'adam@example.com')).toBe('ADMIN');
+    expect(resolveRoleFromAcl(acl, 'bob@example.com')).toBe('VIEWER');
+    expect(resolveRoleFromAcl(acl, 'bob@other.com')).toBe(null);
+    expect(resolveRoleFromAcl(acl, 'constructor')).toBe(null);
+    expect(resolveRoleFromAcl(undefined, 'adam@example.com')).toBe(null);
+  });
+
+  describe('reconcileUserRoleClaims', () => {
+    /** Builds a fake `auth` that serves `pages` of users from `listUsers()`. */
+    function createFakeAuth(pages: any[][]) {
+      return {
+        listUsers: vi.fn(async (_maxResults?: number, pageToken?: string) => {
+          const index = pageToken ? Number(pageToken) : 0;
+          return {
+            users: pages[index],
+            pageToken: index + 1 < pages.length ? String(index + 1) : undefined,
+          };
+        }),
+        setCustomUserClaims: vi.fn().mockResolvedValue(undefined),
+      };
+    }
+
+    function user(uid: string, email: string, customClaims?: any) {
+      return {uid, email, emailVerified: true, customClaims};
+    }
+
+    it('strips claims when a wildcard entry is removed', async () => {
+      const auth = createFakeAuth([
+        [
+          user('u1', 'a@example.com', {rootCmsRoles: {www: 'EDITOR'}}),
+          user('u2', 'b@example.com', {
+            appAdmin: true,
+            rootCmsRoles: {www: 'EDITOR', blog: 'ADMIN'},
+          }),
+          user('u3', 'kept@example.com', {rootCmsRoles: {www: 'ADMIN'}}),
+        ],
+      ]);
+      // `*@example.com` was removed; only the exact entry remains.
+      const res = await reconcileUserRoleClaims(auth as any, 'www', {
+        'kept@example.com': 'ADMIN',
+      });
+      expect(res).toEqual({updated: 2, failed: 0});
+      expect(auth.setCustomUserClaims).toHaveBeenCalledTimes(2);
+      expect(auth.setCustomUserClaims).toHaveBeenCalledWith('u1', {});
+      // Other sites and unrelated claims are preserved.
+      expect(auth.setCustomUserClaims).toHaveBeenCalledWith('u2', {
+        appAdmin: true,
+        rootCmsRoles: {blog: 'ADMIN'},
+      });
+    });
+
+    it('rewrites claims when a wildcard entry is downgraded', async () => {
+      const auth = createFakeAuth([
+        [
+          user('u1', 'a@example.com', {rootCmsRoles: {www: 'EDITOR'}}),
+          user('u2', 'exact@example.com', {rootCmsRoles: {www: 'ADMIN'}}),
+        ],
+      ]);
+      const res = await reconcileUserRoleClaims(auth as any, 'www', {
+        '*@example.com': 'VIEWER',
+        'exact@example.com': 'ADMIN',
+      });
+      expect(res).toEqual({updated: 1, failed: 0});
+      expect(auth.setCustomUserClaims).toHaveBeenCalledWith('u1', {
+        rootCmsRoles: {www: 'VIEWER'},
+      });
+    });
+
+    it('leaves users without a claim for the site untouched', async () => {
+      const auth = createFakeAuth([
+        [
+          user('u1', 'a@example.com', {rootCmsRoles: {blog: 'ADMIN'}}),
+          user('u2', 'b@example.com', {appAdmin: true}),
+          user('u3', 'c@example.com'),
+        ],
+      ]);
+      const res = await reconcileUserRoleClaims(auth as any, 'www', {
+        '*@example.com': 'EDITOR',
+      });
+      expect(res).toEqual({updated: 0, failed: 0});
+      expect(auth.setCustomUserClaims).not.toHaveBeenCalled();
+    });
+
+    it('strips claims from users whose email is no longer verified', async () => {
+      const auth = createFakeAuth([
+        [
+          {
+            uid: 'u1',
+            email: 'a@example.com',
+            emailVerified: false,
+            customClaims: {rootCmsRoles: {www: 'EDITOR'}},
+          },
+        ],
+      ]);
+      const res = await reconcileUserRoleClaims(auth as any, 'www', {
+        '*@example.com': 'EDITOR',
+      });
+      expect(res).toEqual({updated: 1, failed: 0});
+      expect(auth.setCustomUserClaims).toHaveBeenCalledWith('u1', {});
+    });
+
+    it('pages through all users and continues past a failing user', async () => {
+      const auth = createFakeAuth([
+        [user('u1', 'a@example.com', {rootCmsRoles: {www: 'EDITOR'}})],
+        [user('u2', 'b@example.com', {rootCmsRoles: {www: 'EDITOR'}})],
+        [user('u3', 'c@example.com', {rootCmsRoles: {www: 'EDITOR'}})],
+      ]);
+      auth.setCustomUserClaims.mockImplementation(async (uid: string) => {
+        if (uid === 'u2') {
+          throw new Error('permission denied');
+        }
+      });
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const res = await reconcileUserRoleClaims(auth as any, 'www', {});
+      warnSpy.mockRestore();
+      expect(res).toEqual({updated: 2, failed: 1});
+      expect(auth.listUsers).toHaveBeenCalledTimes(3);
+      expect(auth.listUsers).toHaveBeenNthCalledWith(2, 1000, '1');
+      expect(auth.setCustomUserClaims).toHaveBeenCalledWith('u3', {});
+    });
   });
 });

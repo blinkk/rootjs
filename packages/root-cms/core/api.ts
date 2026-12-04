@@ -35,7 +35,11 @@ import {
   transformTranslations,
   translateString,
 } from './ai.js';
-import {syncUserRoleClaimsByEmail} from './auth-claims.js';
+import {
+  reconcileUserRoleClaims,
+  resolveRoleFromAcl,
+  syncUserRoleClaimsByEmail,
+} from './auth-claims.js';
 import {type CMSCheck} from './checks.js';
 import {RootCMSClient, UserRole, parseDocId, unmarshalData} from './client.js';
 import {CronStatusService} from './cron-status.js';
@@ -1157,10 +1161,16 @@ export function api(server: Server, options: ApiOptions) {
   );
 
   /**
-   * Syncs the `rootCmsRoles` Firebase Auth custom claim for a list of user
-   * emails against the site's current Firestore ACL. Called after an admin
-   * updates project sharing settings so Storage upload permissions reflect the
-   * change without waiting for a fresh sign-in. ADMIN-only.
+   * Syncs the `rootCmsRoles` Firebase Auth custom claim against the site's
+   * current Firestore ACL. Called after an admin updates project sharing
+   * settings so Storage upload permissions reflect the change without waiting
+   * for a fresh sign-in. ADMIN-only.
+   *
+   * `emails` lists the ACL entries that changed. Exact emails are synced
+   * directly. When it contains a `*@domain` wildcard entry (or `reconcile` is
+   * true), every existing claim for the site is also reconciled against the
+   * ACL, since the users behind a wildcard can't be enumerated from it.
+   * Responds with `success: false` when any user's claim could not be synced.
    */
   server.use(
     '/cms/api/users.sync_claims',
@@ -1180,10 +1190,13 @@ export function api(server: Server, options: ApiOptions) {
       }
 
       const rawEmails = Array.isArray(req.body?.emails) ? req.body.emails : [];
-      const emails = rawEmails
-        .filter((e: unknown): e is string => typeof e === 'string')
-        .slice(0, 100);
-      if (emails.length === 0) {
+      const emails: string[] = rawEmails.filter(
+        (e: unknown): e is string => typeof e === 'string'
+      );
+      const reconcile =
+        req.body?.reconcile === true ||
+        emails.some((email) => email.trim().startsWith('*@'));
+      if (emails.length === 0 && !reconcile) {
         res.status(200).json({success: true, updated: 0});
         return;
       }
@@ -1194,26 +1207,34 @@ export function api(server: Server, options: ApiOptions) {
           .get();
         const acl: Record<string, string> = snapshot.data()?.roles || {};
         const auth = getAuth(cmsClient.app);
-        const updated = await syncUserRoleClaimsByEmail(
+        const result = await syncUserRoleClaimsByEmail(
           auth,
           emails,
           cmsClient.projectId,
-          (email) => {
-            if (email in acl) {
-              return acl[email] || null;
-            }
-            const domain = email.split('@').at(-1);
-            const wildcard = domain ? `*@${domain}` : '';
-            if (wildcard && wildcard in acl) {
-              return acl[wildcard] || null;
-            }
-            return null;
-          }
+          (email) => resolveRoleFromAcl(acl, email)
         );
-        res.status(200).json({success: true, updated});
+        if (reconcile) {
+          const reconciled = await reconcileUserRoleClaims(
+            auth,
+            cmsClient.projectId,
+            acl
+          );
+          result.updated += reconciled.updated;
+          result.failed += reconciled.failed;
+        }
+        if (result.failed > 0) {
+          res.status(500).json({
+            success: false,
+            error: 'SYNC_INCOMPLETE',
+            updated: result.updated,
+            failed: result.failed,
+          });
+          return;
+        }
+        res.status(200).json({success: true, updated: result.updated});
       } catch (err: any) {
-        console.warn('failed to sync user claims:', err?.message || err);
-        res.status(200).json({success: true, updated: 0});
+        console.error('failed to sync user claims:', err?.stack || err);
+        res.status(500).json({success: false, error: 'UNKNOWN'});
       }
     }
   );

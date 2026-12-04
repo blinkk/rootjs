@@ -88,3 +88,27 @@ export async function resetUserSignIn(email: string): Promise<boolean> {
   }
   return !!data.reset;
 }
+
+/**
+ * Syncs the Firebase Auth role claims (which authorize Storage uploads) for
+ * the given changed ACL entries against the saved project roles. Entries may
+ * be emails or `*@domain` wildcards; a wildcard makes the server reconcile
+ * every existing claim for the site. Requires the ADMIN role. Rejects if the
+ * server could not sync every affected user.
+ */
+export async function syncUserClaims(entries: string[]): Promise<void> {
+  const res = await fetch('/cms/api/users.sync_claims', {
+    method: 'POST',
+    headers: {'content-type': 'application/json'},
+    body: JSON.stringify({emails: entries}),
+  });
+  let data: any = {};
+  try {
+    data = await res.json();
+  } catch (err) {
+    console.error(err);
+  }
+  if (res.status !== 200 || !data.success) {
+    throw new Error(data.error || `failed to sync user claims (${res.status})`);
+  }
+}
