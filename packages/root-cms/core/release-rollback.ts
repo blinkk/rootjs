@@ -1,4 +1,4 @@
-import {FieldValue, Timestamp, WriteBatch} from 'firebase-admin/firestore';
+import {FieldValue, Timestamp} from 'firebase-admin/firestore';
 import {
   RELEASE_ROLLBACK_SNAPSHOTS_COLLECTION,
   ReleaseRollbackItemType,
@@ -8,6 +8,7 @@ import {
   getReleaseRollbackSnapshotKey,
   resolveReleaseRollbackPrevious,
 } from '../shared/release-rollback.js';
+import type {AdminBatchTarget} from './batch.js';
 import type {RootCMSClient} from './client.js';
 import type {
   TranslationsLocaleDoc,
@@ -124,7 +125,7 @@ export class ReleaseRollbackRecorder {
    * Adds a doc's snapshot write to the batch. Returns the number of writes
    * added.
    */
-  recordDoc(batch: WriteBatch, docId: string): number {
+  recordDoc(batch: AdminBatchTarget, docId: string): number {
     return this.record(batch, 'doc', docId, FieldValue.serverTimestamp());
   }
 
@@ -134,7 +135,7 @@ export class ReleaseRollbackRecorder {
    * Returns the number of writes added.
    */
   recordTranslations(
-    batch: WriteBatch,
+    batch: AdminBatchTarget,
     localeDoc: TranslationsLocaleDoc,
     publishedAt: Timestamp
   ): number {
@@ -151,12 +152,12 @@ export class ReleaseRollbackRecorder {
    * Adds a data source's snapshot write to the batch. Returns the number of
    * writes added.
    */
-  recordDataSource(batch: WriteBatch, id: string): number {
+  recordDataSource(batch: AdminBatchTarget, id: string): number {
     return this.record(batch, 'dataSource', id, FieldValue.serverTimestamp());
   }
 
   private record(
-    batch: WriteBatch,
+    batch: AdminBatchTarget,
     type: ReleaseRollbackItemType,
     id: string,
     releasedAt: Timestamp | FieldValue,

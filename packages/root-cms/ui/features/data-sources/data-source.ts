@@ -423,10 +423,6 @@ export async function cmsPublishDataSources(
       throw new Error(`data source is archived: ${id}`);
     }
     const dataRes = await getFromDataSource(id, {mode: 'draft'});
-    // Each published data source adds 3 writes to the batch (plus 1 for its
-    // rollback snapshot). Reserve capacity for all of them so the writes for a
-    // single data source are committed atomically.
-    batch.ensureCapacity(options?.rollbackRecorder ? 4 : 3);
     const dataSourceDocRef = doc(db, 'Projects', projectId, 'DataSources', id);
     const dataDocRefDraft = doc(
       db,
@@ -451,17 +447,24 @@ export async function cmsPublishDataSources(
       publishedAt: serverTimestamp(),
       publishedBy: window.firebase.user.email!,
     };
-    batch.set(dataDocRefPublished, {
-      dataSource: updatedDataSource,
-      data: marshalDataSourceData(dataSource.dataFormat, dataRes?.data ?? null),
-      ...(dataRes?.headers ? {headers: dataRes.headers} : {}),
+    // Keep all writes for a single data source (plus its rollback snapshot)
+    // atomic within a single underlying batch.
+    batch.group((b) => {
+      b.set(dataDocRefPublished, {
+        dataSource: updatedDataSource,
+        data: marshalDataSourceData(
+          dataSource.dataFormat,
+          dataRes?.data ?? null
+        ),
+        ...(dataRes?.headers ? {headers: dataRes.headers} : {}),
+      });
+      b.update(dataDocRefDraft, {dataSource: updatedDataSource});
+      b.update(dataSourceDocRef, {
+        publishedAt: serverTimestamp(),
+        publishedBy: window.firebase.user.email!,
+      });
+      options?.rollbackRecorder?.recordDataSource(b, id);
     });
-    batch.update(dataDocRefDraft, {dataSource: updatedDataSource});
-    batch.update(dataSourceDocRef, {
-      publishedAt: serverTimestamp(),
-      publishedBy: window.firebase.user.email!,
-    });
-    options?.rollbackRecorder?.recordDataSource(batch, id);
     logAction('datasource.publish', {metadata: {datasourceId: id}});
   }
   if (!options?.batch || options?.commitBatch) {

@@ -63,6 +63,7 @@ import {toDocEditOperations, type Proposal} from '../shared/proposal.js';
 import {normalizeSlug} from '../shared/slug.js';
 import {hashStr} from '../shared/strings.js';
 import {AssetLibrary} from './assets.js';
+import {AdminBatchTarget, AdminBatchWriter} from './batch.js';
 import {isCronDue} from './cron-schedule.js';
 import type {
   DependencyGraph,
@@ -1657,9 +1658,10 @@ export class RootCMSClient {
       );
     }
 
-    // If the dependency graph is enabled, update the published-mode edges in
-    // the same batch as the publish so new references are queryable
-    // immediately (without waiting for the next cron tick).
+    // If the dependency graph is enabled, build the published-mode edge updates
+    // to commit after the doc publish batches so new references are queryable
+    // immediately (without waiting for the next cron tick) and graph writes
+    // never push a doc-publish batch over Firestore's transaction limits.
     const depGraphOps = await this.buildDependencyGraphPublishOps(
       docs.map((doc) => ({
         collection: doc.collection,
@@ -1668,11 +1670,14 @@ export class RootCMSClient {
       }))
     );
 
-    // Each transaction or batch can write a max of 500 ops, so commit the
-    // batch in chunks, starting a new batch after each commit.
+    // Firestore enforces per-batch limits on write count (500), index entries
+    // (20,000), and total transaction size (10 MiB). `AdminBatchWriter` splits
+    // commits automatically before exceeding any limit while keeping each
+    // doc's core publish writes atomic.
     // https://firebase.google.com/docs/firestore/manage-data/transactions
-    let batchCount = 0;
-    let batch = options?.batch || this.db.batch();
+    const batchWriter = new AdminBatchWriter(this.db, {
+      initialBatch: options?.batch,
+    });
     const versionTags = ['published'];
     if (options?.releaseId) {
       versionTags.push(`release:${options.releaseId}`);
@@ -1698,8 +1703,7 @@ export class RootCMSClient {
         publishedSys.firstPublishedAt ?? FieldValue.serverTimestamp();
       const firstPublishedBy = publishedSys.firstPublishedBy ?? publishedBy;
 
-      // Save published doc.
-      batch.set(publishedRef, {
+      const publishedData = {
         id,
         collection,
         slug,
@@ -1711,10 +1715,8 @@ export class RootCMSClient {
           publishedAt: FieldValue.serverTimestamp(),
           publishedBy: publishedBy,
         },
-      });
-      batchCount += 1;
+      };
 
-      // Save a version snapshot of the published doc.
       const versionRef = this.db.doc(
         `${projectCollectionsPath}/${collection}/Drafts/${slug}/Versions/${Date.now()}`
       );
@@ -1734,90 +1736,60 @@ export class RootCMSClient {
       if (versionTags.length) {
         versionData.tags = versionTags;
       }
-      batch.set(versionRef, versionData);
-      batchCount += 1;
 
-      // Remove scheduled doc, if any.
-      batch.delete(scheduledRef);
-      batchCount += 1;
-
-      // Update the draft doc to remove `scheduledAt` and `scheduledBy` fields
-      // and update the `publishedAt` and `publishedBy` fields.
-      batch.update(draftRef, {
-        'sys.scheduledAt': FieldValue.delete(),
-        'sys.scheduledBy': FieldValue.delete(),
-        'sys.firstPublishedAt': firstPublishedAt,
-        'sys.firstPublishedBy': firstPublishedBy,
-        'sys.publishedAt': FieldValue.serverTimestamp(),
-        'sys.publishedBy': publishedBy,
-      });
-      batchCount += 1;
-
-      // Save the doc's pre-release state for rollbacks, in the same batch as
-      // the publish.
       const recorder = options?.rollbackRecorder;
-      if (recorder) {
-        batchCount += recorder.recordDoc(batch, id);
-      }
+      const groups: Array<(batch: AdminBatchTarget) => void> = [
+        (batch) => {
+          // Save published doc.
+          batch.set(publishedRef, publishedData);
+          // Remove scheduled doc, if any.
+          batch.delete(scheduledRef);
+          // Update the draft doc to remove `scheduledAt` and `scheduledBy`
+          // fields and update the `publishedAt` and `publishedBy` fields.
+          batch.update(draftRef, {
+            'sys.scheduledAt': FieldValue.delete(),
+            'sys.scheduledBy': FieldValue.delete(),
+            'sys.firstPublishedAt': firstPublishedAt,
+            'sys.firstPublishedBy': firstPublishedBy,
+            'sys.publishedAt': FieldValue.serverTimestamp(),
+            'sys.publishedBy': publishedBy,
+          });
+          // Save the doc's pre-release state for rollbacks in the same batch
+          // as the publish so both share the server timestamp.
+          if (recorder) {
+            recorder.recordDoc(batch, id);
+          }
+        },
+        (batch) => {
+          // Save a version snapshot of the published doc.
+          batch.set(versionRef, versionData);
+        },
+      ];
 
-      // Publish the doc's translations within the same batch so the doc and
-      // its translations go live atomically.
+      // Publish the doc's translations along with the doc (in the same batch
+      // when they fit, or atomically per locale doc for very large docs).
       if (tm) {
         const localeDocs = translationsByDocId[id] || [];
         const publishedAt = Timestamp.now();
-        batchCount += tm.addPublishTranslationsOps(localeDocs, batch, {
-          publishedBy,
-          publishedAt,
-        });
-        if (recorder) {
-          for (const localeDoc of localeDocs) {
-            batchCount += recorder.recordTranslations(
-              batch,
-              localeDoc.data,
-              publishedAt
-            );
-          }
+        for (const localeDoc of localeDocs) {
+          groups.push((batch) => {
+            tm.addPublishTranslationsOps([localeDoc], batch, {
+              publishedBy,
+              publishedAt,
+            });
+            if (recorder) {
+              recorder.recordTranslations(batch, localeDoc.data, publishedAt);
+            }
+          });
         }
       }
 
+      await batchWriter.addAtomicGroups(groups);
       publishedDocs.push(doc);
-
-      if (batchCount >= 400) {
-        await batch.commit();
-        batch = this.db.batch();
-        batchCount = 0;
-      }
     }
 
-    let batchHasDepGraphOps = false;
-    let committedDepGraphOps = false;
-    try {
-      for (const op of depGraphOps) {
-        if (batchCount >= 400) {
-          await batch.commit();
-          if (batchHasDepGraphOps) {
-            committedDepGraphOps = true;
-            batchHasDepGraphOps = false;
-          }
-          batch = this.db.batch();
-          batchCount = 0;
-        }
-        op(batch);
-        batchCount += 1;
-        batchHasDepGraphOps = true;
-      }
-
-      if (batchCount > 0) {
-        await batch.commit();
-        if (batchHasDepGraphOps) {
-          committedDepGraphOps = true;
-        }
-      }
-    } finally {
-      if (committedDepGraphOps) {
-        await this.invalidateDependencyGraphCache();
-      }
-    }
+    await batchWriter.flush();
+    await this.commitDependencyGraphOps(depGraphOps);
     await clearReadCaches();
     console.log(`published ${publishedDocs.length} docs!`);
     for (const doc of publishedDocs) {
@@ -1884,14 +1856,15 @@ export class RootCMSClient {
         ]);
     }
 
-    // If the dependency graph is enabled, remove the published-mode edges in
-    // the same batch as the unpublish.
+    // If the dependency graph is enabled, build the published-mode edge
+    // removals to commit after the doc unpublish batches.
     const depGraphOps = await this.buildDependencyGraphUnpublishOps(
       docs.map((doc) => ({collection: doc.collection, slug: doc.slug}))
     );
 
-    let batchCount = 0;
-    let batch = options?.batch || this.db.batch();
+    const batchWriter = new AdminBatchWriter(this.db, {
+      initialBatch: options?.batch,
+    });
     const unpublishedDocs: any[] = [];
 
     for (const doc of docs) {
@@ -1906,83 +1879,53 @@ export class RootCMSClient {
         `${projectCollectionsPath}/${collection}/Published/${slug}`
       );
 
-      // Update the draft doc to remove published fields. Unpublishing also
-      // cancels any pending scheduled publish, so remove the scheduled fields
-      // along with the scheduled doc below.
-      batch.update(draftRef, {
-        'sys.modifiedAt': FieldValue.serverTimestamp(),
-        'sys.modifiedBy': unpublishedBy,
-        'sys.publishedAt': FieldValue.delete(),
-        'sys.publishedBy': FieldValue.delete(),
-        'sys.firstPublishedAt': FieldValue.delete(),
-        'sys.firstPublishedBy': FieldValue.delete(),
-        'sys.scheduledAt': FieldValue.delete(),
-        'sys.scheduledBy': FieldValue.delete(),
-      });
-      batchCount += 1;
-
-      // Delete the scheduled doc, if any.
-      batch.delete(scheduledRef);
-      batchCount += 1;
-
-      // Delete the published doc.
-      batch.delete(publishedRef);
-      batchCount += 1;
+      const groups: Array<(batch: AdminBatchTarget) => void> = [
+        (batch) => {
+          // Update the draft doc to remove published fields. Unpublishing also
+          // cancels any pending scheduled publish, so remove the scheduled
+          // fields along with the scheduled doc below.
+          batch.update(draftRef, {
+            'sys.modifiedAt': FieldValue.serverTimestamp(),
+            'sys.modifiedBy': unpublishedBy,
+            'sys.publishedAt': FieldValue.delete(),
+            'sys.publishedBy': FieldValue.delete(),
+            'sys.firstPublishedAt': FieldValue.delete(),
+            'sys.firstPublishedBy': FieldValue.delete(),
+            'sys.scheduledAt': FieldValue.delete(),
+            'sys.scheduledBy': FieldValue.delete(),
+          });
+          // Delete the scheduled doc, if any.
+          batch.delete(scheduledRef);
+          // Delete the published doc (use the draft payload as a size proxy
+          // for the index entries Firestore removes on delete).
+          batch.delete(publishedRef, doc);
+        },
+      ];
 
       // Unpublish the doc's translations: delete the published locale docs
       // and clear the published metadata from the draft locale docs.
       if (v2TranslationsEnabled) {
         for (const localeDoc of publishedTranslationsByDocId[doc.id] || []) {
-          batch.delete(localeDoc.ref);
-          batchCount += 1;
+          groups.push((batch) => {
+            batch.delete(localeDoc.ref, localeDoc.data);
+          });
         }
         for (const localeDoc of draftTranslationsByDocId[doc.id] || []) {
-          batch.update(localeDoc.ref, {
-            'sys.publishedAt': FieldValue.delete(),
-            'sys.publishedBy': FieldValue.delete(),
+          groups.push((batch) => {
+            batch.update(localeDoc.ref, {
+              'sys.publishedAt': FieldValue.delete(),
+              'sys.publishedBy': FieldValue.delete(),
+            });
           });
-          batchCount += 1;
         }
       }
 
+      await batchWriter.addAtomicGroups(groups);
       unpublishedDocs.push(doc);
-
-      if (batchCount >= 400) {
-        await batch.commit();
-        batch = this.db.batch();
-        batchCount = 0;
-      }
     }
 
-    let batchHasDepGraphOps = false;
-    let committedDepGraphOps = false;
-    try {
-      for (const op of depGraphOps) {
-        if (batchCount >= 400) {
-          await batch.commit();
-          if (batchHasDepGraphOps) {
-            committedDepGraphOps = true;
-            batchHasDepGraphOps = false;
-          }
-          batch = this.db.batch();
-          batchCount = 0;
-        }
-        op(batch);
-        batchCount += 1;
-        batchHasDepGraphOps = true;
-      }
-
-      if (batchCount > 0) {
-        await batch.commit();
-        if (batchHasDepGraphOps) {
-          committedDepGraphOps = true;
-        }
-      }
-    } finally {
-      if (committedDepGraphOps) {
-        await this.invalidateDependencyGraphCache();
-      }
-    }
+    await batchWriter.flush();
+    await this.commitDependencyGraphOps(depGraphOps);
     await clearReadCaches();
     console.log(`unpublished ${unpublishedDocs.length} docs!`);
     for (const doc of unpublishedDocs) {
@@ -2082,8 +2025,9 @@ export class RootCMSClient {
       );
     }
 
-    // If the dependency graph is enabled, update the published-mode edges in
-    // the same batch as the publish using each doc's current draft fields.
+    // If the dependency graph is enabled, build the published-mode edge updates
+    // to commit after the doc publish batches using each doc's current draft
+    // fields.
     const depGraphOps = await this.buildDependencyGraphPublishOps(
       docs.map((doc) => ({
         collection: doc.collection || '',
@@ -2092,11 +2036,7 @@ export class RootCMSClient {
       }))
     );
 
-    // Each transaction or batch can write a max of 500 ops, so commit the
-    // batch in chunks, starting a new batch after each commit.
-    // https://firebase.google.com/docs/firestore/manage-data/transactions
-    let batchCount = 0;
-    let batch = this.db.batch();
+    const batchWriter = new AdminBatchWriter(this.db);
     const versionTags = ['published'];
     const publishedDocs: any[] = [];
     for (const doc of docs) {
@@ -2121,8 +2061,7 @@ export class RootCMSClient {
         sys.firstPublishedAt ?? FieldValue.serverTimestamp();
       const firstPublishedBy = sys.firstPublishedBy ?? scheduledBy;
 
-      // Save published doc from the current draft.
-      batch.set(publishedRef, {
+      const publishedData = {
         id,
         collection,
         slug,
@@ -2134,10 +2073,8 @@ export class RootCMSClient {
           publishedAt: FieldValue.serverTimestamp(),
           publishedBy: scheduledBy,
         },
-      });
-      batchCount += 1;
+      };
 
-      // Save a version snapshot of the published doc.
       const versionRef = this.db.doc(
         `${projectCollectionsPath}/${collection}/Drafts/${slug}/Versions/${Date.now()}`
       );
@@ -2158,72 +2095,49 @@ export class RootCMSClient {
       if (data.scheduledPublishMessage) {
         versionData.publishMessage = data.scheduledPublishMessage;
       }
-      batch.set(versionRef, versionData);
-      batchCount += 1;
 
-      // Remove the schedule record.
-      batch.delete(scheduledRef);
-      batchCount += 1;
+      const groups: Array<(batch: AdminBatchTarget) => void> = [
+        (batch) => {
+          // Save published doc from the current draft.
+          batch.set(publishedRef, publishedData);
+          // Remove the schedule record.
+          batch.delete(scheduledRef);
+          // Update the draft doc to remove `scheduledAt` and `scheduledBy`
+          // fields and update the `publishedAt` and `publishedBy` fields.
+          batch.update(draftRef, {
+            'sys.scheduledAt': FieldValue.delete(),
+            'sys.scheduledBy': FieldValue.delete(),
+            'sys.firstPublishedAt': firstPublishedAt,
+            'sys.firstPublishedBy': firstPublishedBy,
+            'sys.publishedAt': FieldValue.serverTimestamp(),
+            'sys.publishedBy': scheduledBy,
+          });
+        },
+        (batch) => {
+          // Save a version snapshot of the published doc.
+          batch.set(versionRef, versionData);
+        },
+      ];
 
-      // Update the draft doc to remove `scheduledAt` and `scheduledBy` fields
-      // and update the `publishedAt` and `publishedBy` fields.
-      batch.update(draftRef, {
-        'sys.scheduledAt': FieldValue.delete(),
-        'sys.scheduledBy': FieldValue.delete(),
-        'sys.firstPublishedAt': firstPublishedAt,
-        'sys.firstPublishedBy': firstPublishedBy,
-        'sys.publishedAt': FieldValue.serverTimestamp(),
-        'sys.publishedBy': scheduledBy,
-      });
-      batchCount += 1;
-
-      // Publish the doc's translations within the same batch so the doc and
-      // its translations go live atomically.
+      // Publish the doc's translations along with the doc (in the same batch
+      // when they fit, or atomically per locale doc for very large docs).
       if (tm) {
         const localeDocs = translationsByDocId[id] || [];
-        batchCount += tm.addPublishTranslationsOps(localeDocs, batch, {
-          publishedBy: scheduledBy,
-        });
+        for (const localeDoc of localeDocs) {
+          groups.push((batch) => {
+            tm.addPublishTranslationsOps([localeDoc], batch, {
+              publishedBy: scheduledBy,
+            });
+          });
+        }
       }
 
+      await batchWriter.addAtomicGroups(groups);
       publishedDocs.push(doc);
-
-      if (batchCount >= 400) {
-        await batch.commit();
-        batch = this.db.batch();
-        batchCount = 0;
-      }
     }
 
-    let batchHasDepGraphOps = false;
-    let committedDepGraphOps = false;
-    try {
-      for (const op of depGraphOps) {
-        if (batchCount >= 400) {
-          await batch.commit();
-          if (batchHasDepGraphOps) {
-            committedDepGraphOps = true;
-            batchHasDepGraphOps = false;
-          }
-          batch = this.db.batch();
-          batchCount = 0;
-        }
-        op(batch);
-        batchCount += 1;
-        batchHasDepGraphOps = true;
-      }
-
-      if (batchCount > 0) {
-        await batch.commit();
-        if (batchHasDepGraphOps) {
-          committedDepGraphOps = true;
-        }
-      }
-    } finally {
-      if (committedDepGraphOps) {
-        await this.invalidateDependencyGraphCache();
-      }
-    }
+    await batchWriter.flush();
+    await this.commitDependencyGraphOps(depGraphOps);
     await clearReadCaches();
     console.log(`published ${publishedDocs.length} docs!`);
 
@@ -2969,7 +2883,10 @@ export class RootCMSClient {
     }
   ) {
     const publishedBy = options?.publishedBy || this.user;
-    const batch = options?.batch || this.db.batch();
+    const commitsBatch = !options?.batch || options?.commitBatch;
+    const batchWriter = commitsBatch
+      ? new AdminBatchWriter(this.db, {initialBatch: options?.batch})
+      : null;
     for (const id of dataSourceIds) {
       const dataSource = await this.getDataSource(id);
       if (!dataSource) {
@@ -2991,23 +2908,30 @@ export class RootCMSClient {
         publishedAt: FieldValue.serverTimestamp(),
         publishedBy,
       };
-      batch.set(dataDocRefPublished, {
-        dataSource: updatedDataSource,
-        data: marshalDataSourceData(
-          dataSource.dataFormat,
-          dataRes?.data ?? null
-        ),
-        ...(dataRes?.headers ? {headers: dataRes.headers} : {}),
-      });
-      batch.update(dataDocRefDraft, {dataSource: updatedDataSource});
-      batch.update(dataSourceDocRef, {
-        publishedAt: FieldValue.serverTimestamp(),
-        publishedBy,
-      });
-      options?.rollbackRecorder?.recordDataSource(batch, id);
+      const addOps = (batch: AdminBatchTarget) => {
+        batch.set(dataDocRefPublished, {
+          dataSource: updatedDataSource,
+          data: marshalDataSourceData(
+            dataSource.dataFormat,
+            dataRes?.data ?? null
+          ),
+          ...(dataRes?.headers ? {headers: dataRes.headers} : {}),
+        });
+        batch.update(dataDocRefDraft, {dataSource: updatedDataSource});
+        batch.update(dataSourceDocRef, {
+          publishedAt: FieldValue.serverTimestamp(),
+          publishedBy,
+        });
+        options?.rollbackRecorder?.recordDataSource(batch, id);
+      };
+      if (batchWriter) {
+        await batchWriter.addGroup(addOps);
+      } else {
+        addOps(options!.batch!);
+      }
     }
-    if (!options?.batch || options?.commitBatch) {
-      await batch.commit();
+    if (batchWriter) {
+      await batchWriter.flush();
     }
   }
 
@@ -3879,6 +3803,32 @@ export class RootCMSClient {
       console.error('failed to build dependency graph updates:');
       console.error(String(err.stack || err));
       return [];
+    }
+  }
+
+  /**
+   * Commits dependency graph ops in dedicated write batch(es) so they never
+   * push a doc publish/unpublish batch over Firestore's transaction limits,
+   * and invalidates the in-process graph cache if any batch committed.
+   */
+  private async commitDependencyGraphOps(
+    depGraphOps: DependencyGraphBatchOp[]
+  ): Promise<void> {
+    if (depGraphOps.length === 0) {
+      return;
+    }
+    const depGraphWriter = new AdminBatchWriter(this.db);
+    try {
+      for (const op of depGraphOps) {
+        await depGraphWriter.addGroup((batch) => {
+          op(batch as unknown as WriteBatch);
+        });
+      }
+      await depGraphWriter.flush();
+    } finally {
+      if (depGraphWriter.committedCount > 0) {
+        await this.invalidateDependencyGraphCache();
+      }
     }
   }
 

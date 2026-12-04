@@ -395,31 +395,36 @@ export function addReleaseRollbackOpsToBatch(
     }
   });
 
-  const restore = (item: ReleaseRollbackItem) => {
+  const restore = (b: MultiBatch, item: ReleaseRollbackItem) => {
     if (!item.deleted) {
-      restoreItem(batch, item);
+      restoreItem(b, item);
     }
-    batch.delete(getSnapshotRef(plan.releaseId, item.key));
+    b.delete(
+      getSnapshotRef(plan.releaseId, item.key),
+      item.snapshot.previous ?? undefined
+    );
   };
 
   plan.items.forEach((item) => {
     if (item.snapshot.type === 'doc') {
-      // Restore a doc and its translations in the same underlying batch.
+      // Restore a doc and its translations in the same underlying batch when
+      // they fit, or split cleanly per locale doc for very large docs.
       const translations = translationsByDocId[item.snapshot.id] || [];
       delete translationsByDocId[item.snapshot.id];
-      batch.ensureCapacity(3 + 3 * translations.length);
-      restore(item);
-      translations.forEach(restore);
+      batch.addAtomicGroups([
+        (b) => restore(b, item),
+        ...translations.map((t) => (b: MultiBatch) => restore(b, t)),
+      ]);
     } else if (item.snapshot.type === 'dataSource') {
-      batch.ensureCapacity(4);
-      restore(item);
+      batch.group((b) => restore(b, item));
     }
   });
   // Restore translations whose doc snapshot was already restored (e.g. by a
   // previous, partially failed rollback).
   Object.values(translationsByDocId).forEach((translations) => {
-    batch.ensureCapacity(3 * translations.length);
-    translations.forEach(restore);
+    batch.addAtomicGroups(
+      translations.map((t) => (b: MultiBatch) => restore(b, t))
+    );
   });
 }
 

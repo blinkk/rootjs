@@ -10,6 +10,7 @@ import {extractStringsFromFields} from '../shared/extract.js';
 import {resolveLocaleFallbacks} from '../shared/locale-fallbacks.js';
 import {normalizeSlug} from '../shared/slug.js';
 import {hashStr, normalizeStr} from '../shared/strings.js';
+import type {AdminBatchTarget} from './batch.js';
 import type {RootCMSClient} from './client.js';
 import type {SchemaWithTypes} from './schema.js';
 
@@ -488,7 +489,7 @@ export class TranslationsManager {
    */
   addPublishTranslationsOps(
     localeDocs: TranslationsLocaleDocWithRef[],
-    batch: WriteBatch,
+    batch: AdminBatchTarget,
     options?: {publishedBy?: string; publishedAt?: Timestamp}
   ): number {
     const db = this.cmsClient.db;
