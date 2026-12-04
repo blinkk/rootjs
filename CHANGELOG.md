@@ -6,6 +6,22 @@ are documented in this file.
 
 <!-- releases -->
 
+## 4.7.0 (2026-12-04)
+
+### Minor Changes
+
+- **root-cms**: allow contributors to edit assets, data sources, releases, and translations ([#1677](https://github.com/blinkk/rootjs/pull/1677))
+- **root-cms**: publish current draft for scheduled docs and warn on schedule conflicts ([#1671](https://github.com/blinkk/rootjs/pull/1671))
+- **root-cms**: use Firebase Auth custom claims for self-contained Storage security rules ([#1676](https://github.com/blinkk/rootjs/pull/1676))
+
+### Patch Changes
+
+- **root-cms**: add preserve-filename tooltip and move background job warnings to a butterbar ([#1674](https://github.com/blinkk/rootjs/pull/1674))
+- **root-cms**: add per-document chat history and persistence to Root AI panel ([#1679](https://github.com/blinkk/rootjs/pull/1679))
+- **root-cms**: split large publish batches by Firestore limits and recover from search index vacuum errors ([#1673](https://github.com/blinkk/rootjs/pull/1673))
+- **root-cms**: revoke storage role claims when wildcard share entries are removed or downgraded ([#1681](https://github.com/blinkk/rootjs/pull/1681))
+- **root-cms**: guard the storage rules upgrade when the server can't set auth claims ([#1680](https://github.com/blinkk/rootjs/pull/1680))
+
 ## Earlier Releases
 
 For releases up through `4.6.2`, see the historical per-package changelogs:
