@@ -35,6 +35,20 @@ function tmpDir() {
   );
 }
 
+/**
+ * Removes a test's cache directory. `ReadCache` resolves a read before its
+ * write to the store finishes, so a write may still be in flight when a test
+ * ends. Retry so a file added mid-removal (ENOTEMPTY) doesn't fail the test.
+ */
+async function removeDir(dir: string) {
+  await fs.rm(dir, {
+    recursive: true,
+    force: true,
+    maxRetries: 10,
+    retryDelay: 20,
+  });
+}
+
 describe('ReadCache', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -187,7 +201,7 @@ describe('FileSystemReadCacheStore', () => {
         expect(value.sys.createdAt.toMillis()).toBe(1234);
       });
     } finally {
-      await new FileSystemReadCacheStore({dir}).clear();
+      await removeDir(dir);
     }
   });
 
@@ -209,7 +223,7 @@ describe('FileSystemReadCacheStore', () => {
       await store.delete('key');
       expect(await store.get('key')).toBeUndefined();
     } finally {
-      await new FileSystemReadCacheStore({dir}).clear();
+      await removeDir(dir);
     }
   });
 
@@ -245,7 +259,7 @@ describe('FileSystemReadCacheStore', () => {
         });
       }
     } finally {
-      await new FileSystemReadCacheStore({dir}).clear();
+      await removeDir(dir);
     }
   });
 
@@ -269,7 +283,7 @@ describe('FileSystemReadCacheStore', () => {
       });
     } finally {
       mkdirSpy.mockRestore();
-      await new FileSystemReadCacheStore({dir}).clear();
+      await removeDir(dir);
     }
   });
 
@@ -292,7 +306,7 @@ describe('FileSystemReadCacheStore', () => {
         value: 2,
       });
     } finally {
-      await new FileSystemReadCacheStore({dir}).clear();
+      await removeDir(dir);
     }
   });
 
@@ -323,7 +337,7 @@ describe('FileSystemReadCacheStore', () => {
       const fresh = await cache.get('key', async () => 'fresh');
       expect(fresh).toBe('fresh');
     } finally {
-      await new FileSystemReadCacheStore({dir}).clear();
+      await removeDir(dir);
     }
   });
 });
