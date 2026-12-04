@@ -30,7 +30,7 @@ export function useSecurityRulesBanner() {
 export function SecurityRulesBanner(props: {onDismiss: () => void}) {
   return (
     <div
-      className="SecurityRulesBanner absolute inset-x-2 top-1.5 z-(--cms-z-floating) flex items-center gap-2 rounded-md border border-warning-line bg-warning-soft px-3 py-1.5 text-sm text-fg shadow-md sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2"
+      className="SecurityRulesBanner pointer-events-auto flex w-full max-w-full items-center gap-2 rounded-md border border-warning-line bg-warning-soft px-3 py-1.5 text-sm text-fg shadow-md sm:w-auto"
       role="status"
     >
       <IconAlertTriangle

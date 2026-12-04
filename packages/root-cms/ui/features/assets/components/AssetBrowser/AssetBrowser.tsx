@@ -59,6 +59,7 @@ import {
   showNotification,
   updateNotification,
 } from '../../../../primitives/Toast/toastStore.js';
+import {Tooltip} from '../../../../primitives/Tooltip/Tooltip.js';
 import {cn} from '../../../../utils/classes.js';
 import {errorMessage, notifyErrors} from '../../../../utils/notifications.js';
 import {getTimeAgo} from '../../../../utils/time.js';
@@ -562,6 +563,13 @@ export function AssetBrowser(props: AssetBrowserProps) {
     });
   }
 
+  const preserveFilenameLabel =
+    preserveFilenameFolder === null
+      ? null
+      : preserveFilenameFolder === parseFolderPath(folder).join('/')
+        ? 'Uploads to this folder preserve filenames'
+        : `Uploads to this folder preserve filenames (inherited from "${preserveFilenameFolder}")`;
+
   return (
     <div
       className={cn(
@@ -574,13 +582,16 @@ export function AssetBrowser(props: AssetBrowserProps) {
       <div className="AssetBrowser__toolbar mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="AssetBrowser__toolbar__folder flex min-w-0 items-center gap-1">
           <AssetBrowser.Breadcrumbs folder={folder} onNavigate={setFolder} />
-          {props.mode === 'manage' && preserveFilenameFolder !== null && (
-            <span
-              className="AssetBrowser__toolbar__preserveBadge inline-flex items-center text-muted"
-              title={`Uploads to this folder preserve filenames (set on "${preserveFilenameFolder}")`}
-            >
-              <IconLetterCase size={14} />
-            </span>
+          {props.mode === 'manage' && preserveFilenameLabel && (
+            <Tooltip label={preserveFilenameLabel}>
+              <span
+                className="AssetBrowser__toolbar__preserveBadge inline-flex items-center text-muted"
+                role="img"
+                aria-label={preserveFilenameLabel}
+              >
+                <IconLetterCase size={14} aria-hidden="true" />
+              </span>
+            </Tooltip>
           )}
           {props.mode === 'manage' && canManage && currentFolder && (
             <IconButton
@@ -855,12 +866,18 @@ export function AssetBrowser(props: AssetBrowserProps) {
                               </span>
                             )}
                             {asset.preserveFilename && (
-                              <span
-                                className="AssetBrowser__preserveBadge ml-1.5 inline-flex items-center align-middle text-muted"
-                                title="Uploads to this folder preserve filenames"
-                              >
-                                <IconLetterCase size={12} />
-                              </span>
+                              <Tooltip label="Uploads to this folder preserve filenames">
+                                <span
+                                  className="AssetBrowser__preserveBadge ml-1.5 inline-flex items-center align-middle text-muted"
+                                  role="img"
+                                  aria-label="Uploads to this folder preserve filenames"
+                                >
+                                  <IconLetterCase
+                                    size={12}
+                                    aria-hidden="true"
+                                  />
+                                </span>
+                              </Tooltip>
                             )}
                           </div>
                           <AssetLocation

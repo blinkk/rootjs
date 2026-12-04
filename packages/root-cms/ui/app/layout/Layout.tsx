@@ -1,7 +1,6 @@
 import './Layout.css';
 
 import {
-  IconAlertTriangle,
   IconCarrot,
   IconCircleSquare,
   IconClipboardList,
@@ -32,7 +31,6 @@ import packageJson from '../../../package.json' with {type: 'json'};
 import {clearLastSignIn} from '../../../shared/auth-hints.js';
 import {RootJsLogo} from '../../components/RootJsLogo/RootJsLogo.js';
 import {testAiEnabled} from '../../features/ai/ai.js';
-import {useCronFailures} from '../../features/logs/cron-failures.js';
 import {SearchBar} from '../../features/search/SearchBar/SearchBar.js';
 import {useLocalStorage} from '../../hooks/useLocalStorage.js';
 import {Avatar} from '../../primitives/Avatar/Avatar.js';
@@ -41,6 +39,10 @@ import {IconButton} from '../../primitives/IconButton/IconButton.js';
 import {Menu, MenuDivider, MenuItem} from '../../primitives/Menu/Menu.js';
 import {Tooltip} from '../../primitives/Tooltip/Tooltip.js';
 import {cn} from '../../utils/classes.js';
+import {
+  CronFailuresBanner,
+  useCronFailuresBanner,
+} from './CronFailuresBanner.js';
 import {
   SecurityRulesBanner,
   useSecurityRulesBanner,
@@ -96,6 +98,7 @@ export function Layout(props: LayoutProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const {url} = useLocation();
   const rulesBanner = useSecurityRulesBanner();
+  const cronBanner = useCronFailuresBanner();
 
   // Close the drawer on navigation, and when the window grows past `md`
   // (where the rail takes over).
@@ -115,8 +118,18 @@ export function Layout(props: LayoutProps) {
     <SidebarContext.Provider value={sidebar}>
       <div className={cn('Layout', expanded && 'Layout--sidebar-expanded')}>
         <Layout.Top onOpenMenu={() => setDrawerOpen(true)} />
-        {rulesBanner.visible && (
-          <SecurityRulesBanner onDismiss={rulesBanner.dismiss} />
+        {(rulesBanner.visible || cronBanner.visible) && (
+          <div className="Layout__banners pointer-events-none absolute inset-x-2 top-1.5 z-(--cms-z-floating) flex flex-col items-center gap-1.5">
+            {rulesBanner.visible && (
+              <SecurityRulesBanner onDismiss={rulesBanner.dismiss} />
+            )}
+            {cronBanner.visible && (
+              <CronFailuresBanner
+                failures={cronBanner.failures}
+                onDismiss={cronBanner.dismiss}
+              />
+            )}
+          </div>
         )}
         <Layout.Side />
         <Layout.Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
@@ -178,43 +191,14 @@ Layout.Top = (props: {onOpenMenu: () => void}) => {
           <Layout.Version />
         </>
       )}
-      <div className="Layout__top__actions ml-auto flex shrink-0 items-center gap-2 pl-2 md:pr-2">
-        <Layout.CronAlert />
-        {showSearchBar && (
+      {showSearchBar && (
+        <div className="Layout__top__actions ml-auto flex shrink-0 items-center gap-2 pl-2 md:pr-2">
           <div className="Layout__top__search">
             <SearchBar />
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </header>
-  );
-};
-
-/**
- * Alerts admins, from every page, that a background job (e.g. scheduled
- * publishing) is failing. Links to the details in the settings page, where the
- * failure can be acknowledged to hide this alert.
- */
-Layout.CronAlert = () => {
-  const failures = useCronFailures();
-  const count = failures.filter((failure) => !failure.acknowledgedBy).length;
-  if (count === 0) {
-    return null;
-  }
-  const label =
-    count === 1
-      ? '1 background job is failing'
-      : `${count} background jobs are failing`;
-  return (
-    <IconButton
-      className="Layout__top__cronAlert text-danger"
-      href="/cms/settings#site-admin"
-      label={label}
-      size="md"
-      tooltipPlacement="bottom"
-    >
-      <IconAlertTriangle stroke={ICON_STROKE} />
-    </IconButton>
   );
 };
 
