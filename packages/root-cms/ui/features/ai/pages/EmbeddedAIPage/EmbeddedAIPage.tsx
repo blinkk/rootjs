@@ -8,7 +8,7 @@ import {RootAIChat} from '../../components/RootAIChat/RootAIChat.js';
  * Headless ("embedded") version of the Root AI chat, intended to be loaded
  * inside an iframe / pop-up by a client previewing a page. Behaves like the
  * Root AI side panel on the document page: the compact `panel` variant with
- * no chat history sidebar and a fresh chat per load.
+ * document-scoped chat history and persistence when `?docId=` is set.
  *
  * An optional `?docId=` query param (e.g. `?docId=Pages/about`) tells the AI
  * which document the user is editing. Unlike the document page panel, there

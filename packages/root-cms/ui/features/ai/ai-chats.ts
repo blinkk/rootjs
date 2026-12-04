@@ -20,6 +20,7 @@ import {
   getDocs,
   limit as fbLimit,
   query,
+  type QueryConstraint,
   serverTimestamp,
   setDoc,
   where,
@@ -42,6 +43,8 @@ export interface ChatSummary {
   id: string;
   title?: string;
   modelId?: string;
+  /** Document id (`<collectionId>/<slug>`) when started from a document page. */
+  docId?: string;
   createdAt: number;
   modifiedAt: number;
 }
@@ -52,6 +55,12 @@ export interface StoredChat extends ChatSummary {
 
 /** Upper bound on chats read in a single `listChats` call. */
 const MAX_CHATS_READ = 500;
+
+/** LocalStorage prefix for remembering the active chat id per document. */
+const DOC_CHATS_STORAGE_KEY_PREFIX = 'root-cms.ai.docChats';
+
+/** Upper bound on per-document active chat ids remembered in localStorage. */
+const MAX_STORED_DOC_CHATS = 200;
 
 function db() {
   return window.firebase.db;
@@ -83,6 +92,8 @@ function toMillis(value: any): number {
 /** Lists the current user's recent chats, most recently modified first. */
 export async function listChats(options?: {
   limit?: number;
+  /** When set, only returns chats associated with this document id. */
+  docId?: string;
 }): Promise<ChatSummary[]> {
   const email = userEmail();
   if (!email) {
@@ -94,13 +105,14 @@ export async function listChats(options?: {
       ? Math.min(Math.floor(rawLimit), 100)
       : 50;
   // Sort client-side to avoid requiring a Firestore composite index on
-  // (createdBy, modifiedAt). Bound the read so a user with many chats can't
-  // turn a single call into a huge read.
-  const q = query(
-    chatsCollectionRef(),
-    where('createdBy', '==', email),
-    fbLimit(MAX_CHATS_READ)
-  );
+  // (createdBy, modifiedAt) or (createdBy, docId, modifiedAt). Bound the read
+  // so a user with many chats can't turn a single call into a huge read.
+  const constraints: QueryConstraint[] = [where('createdBy', '==', email)];
+  if (options?.docId) {
+    constraints.push(where('docId', '==', options.docId));
+  }
+  constraints.push(fbLimit(MAX_CHATS_READ));
+  const q = query(chatsCollectionRef(), ...constraints);
   const snap = await getDocs(q);
   const records = snap.docs.map((d) => d.data() as any);
   records.sort((a, b) => toMillis(b.modifiedAt) - toMillis(a.modifiedAt));
@@ -108,6 +120,7 @@ export async function listChats(options?: {
     id: r.id,
     title: r.title,
     modelId: r.modelId,
+    docId: r.docId,
     createdAt: toMillis(r.createdAt),
     modifiedAt: toMillis(r.modifiedAt),
   }));
@@ -127,6 +140,7 @@ export async function getChat(id: string): Promise<StoredChat | null> {
     id: data.id || id,
     title: data.title,
     modelId: data.modelId,
+    docId: data.docId,
     createdAt: toMillis(data.createdAt),
     modifiedAt: toMillis(data.modifiedAt),
     messages: (data.messages || []) as UIMessage[],
@@ -139,7 +153,12 @@ export async function getChat(id: string): Promise<StoredChat | null> {
  */
 export async function saveChat(
   id: string,
-  options: {messages: UIMessage[]; modelId?: string; title?: string}
+  options: {
+    messages: UIMessage[];
+    modelId?: string;
+    title?: string;
+    docId?: string;
+  }
 ): Promise<void> {
   const email = userEmail();
   const ref = chatDocRef(id);
@@ -164,6 +183,14 @@ export async function saveChat(
   if (options.title) {
     update.title = options.title;
   }
+  // Preserve an existing `docId` once recorded so reopening a chat elsewhere
+  // cannot reassign it to a different document.
+  if (
+    options.docId &&
+    (!existing.exists() || !(existing.data() as any).docId)
+  ) {
+    update.docId = options.docId;
+  }
   await setDoc(ref, update, {merge: true});
 }
 
@@ -174,6 +201,91 @@ export async function deleteChat(id: string): Promise<void> {
     return;
   }
   await deleteDoc(chatDocRef(id));
+}
+
+function docChatsStorageKey(): string {
+  const pid = window.__ROOT_CTX?.rootConfig?.projectId || 'default';
+  const email = userEmail();
+  return email
+    ? `${DOC_CHATS_STORAGE_KEY_PREFIX}.${pid}.${email}`
+    : `${DOC_CHATS_STORAGE_KEY_PREFIX}.${pid}`;
+}
+
+function readStoredDocChatMap(): Record<string, string> {
+  if (typeof window === 'undefined') {
+    return {};
+  }
+  try {
+    const raw = window.localStorage.getItem(docChatsStorageKey());
+    if (!raw) {
+      return {};
+    }
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {};
+    }
+    const map: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === 'string' && value) {
+        map[key] = value;
+      }
+    }
+    return map;
+  } catch (err) {
+    console.error('failed to read stored doc AI chat map:', err);
+    return {};
+  }
+}
+
+function writeStoredDocChatMap(map: Record<string, string>): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    const entries = Object.entries(map);
+    const trimmed =
+      entries.length > MAX_STORED_DOC_CHATS
+        ? Object.fromEntries(
+            entries.slice(entries.length - MAX_STORED_DOC_CHATS)
+          )
+        : map;
+    window.localStorage.setItem(docChatsStorageKey(), JSON.stringify(trimmed));
+  } catch (err) {
+    console.error('failed to save stored doc AI chat map:', err);
+  }
+}
+
+/** Returns the last active chat id for a document, or `null`. */
+export function readStoredDocChatId(docId: string): string | null {
+  if (!docId) {
+    return null;
+  }
+  return readStoredDocChatMap()[docId] || null;
+}
+
+/** Remembers the active chat id for a document in `localStorage`. */
+export function persistDocChatId(docId: string, chatId: string): void {
+  if (!docId || !chatId) {
+    return;
+  }
+  const map = readStoredDocChatMap();
+  // Delete and re-insert so recently active documents stay at the end (LRU).
+  delete map[docId];
+  map[docId] = chatId;
+  writeStoredDocChatMap(map);
+}
+
+/** Clears the remembered active chat id for a document. */
+export function clearStoredDocChatId(docId: string): void {
+  if (!docId) {
+    return;
+  }
+  const map = readStoredDocChatMap();
+  if (!(docId in map)) {
+    return;
+  }
+  delete map[docId];
+  writeStoredDocChatMap(map);
 }
 
 /**

@@ -6,7 +6,7 @@
  * (`/cms/api/ai.*`) proxies configured providers and persists chat history to
  * Firestore. This component handles:
  *
- * - Listing past chats and resuming them (page variant only).
+ * - Listing past chats and resuming them (page variant and document panel).
  * - Picking a model and an execution mode.
  * - Streaming responses with reasoning and tool-call rendering.
  * - Sending image attachments to multimodal models.
@@ -18,6 +18,7 @@ import './RootAIChat.css';
 
 import {useChat} from '@ai-sdk/react';
 import {
+  IconArrowUpRight,
   IconCheck,
   IconChevronDown,
   IconChevronRight,
@@ -60,15 +61,20 @@ import {Button} from '../../../../primitives/Button/Button.js';
 import {Dialog} from '../../../../primitives/Dialog/Dialog.js';
 import {IconButton} from '../../../../primitives/IconButton/IconButton.js';
 import {Menu, MenuItem} from '../../../../primitives/Menu/Menu.js';
+import {Popover} from '../../../../primitives/Popover/Popover.js';
 import {Spinner} from '../../../../primitives/Spinner/Spinner.js';
 import {cn} from '../../../../utils/classes.js';
 import {stableJsonStringify} from '../../../../utils/objects.js';
+import {getTimeAgo} from '../../../../utils/time.js';
 import {
   ChatSummary,
+  clearStoredDocChatId,
   deleteChat as deleteStoredChat,
   generateChatTitle,
   getChat as getStoredChat,
   listChats as listStoredChats,
+  persistDocChatId,
+  readStoredDocChatId,
   saveChat as saveStoredChat,
 } from '../../ai-chats.js';
 import {ChatErrorNotice} from '../ChatErrorNotice/ChatErrorNotice.js';
@@ -126,11 +132,11 @@ export interface RootAIChatPrompt {
 export interface RootAIChatProps {
   /**
    * `page` is the full `/cms/ai` route with chat history sidebar. `panel` is
-   * the compact document-page side panel: no history sidebar, a close button,
-   * fresh chat per mount.
+   * the compact side panel with a close button and, when `docContext` is set,
+   * document-scoped chat history and active-chat persistence.
    */
   variant: RootAIChatVariant;
-  /** Chat to resume on mount. Ignored in `panel` mode (always starts fresh). */
+  /** Chat to resume on mount. */
   initialChatId?: string;
   /** When set, the AI is told which document the user is currently editing. */
   docContext?: RootAIChatDocContext;
@@ -336,9 +342,7 @@ export function RootAIChat(props: RootAIChatProps) {
           <ChatExperience
             variant={props.variant}
             config={config!}
-            initialChatId={
-              props.variant === 'panel' ? undefined : props.initialChatId
-            }
+            initialChatId={props.initialChatId}
             docContext={props.docContext}
             releaseContext={props.releaseContext}
             prompt={props.prompt}
@@ -400,6 +404,8 @@ function ChatExperience(props: {
   onClose?: () => void;
 }) {
   const isPanel = props.variant === 'panel';
+  const docId = props.docContext?.docId;
+  const showPanelHistory = isPanel && !!docId;
   const {route} = useLocation();
   const models = props.config.models || [];
   const getPreferredModelId = () =>
@@ -407,28 +413,33 @@ function ChatExperience(props: {
     props.config.defaultModel ||
     models[0]?.id ||
     '';
+  const initialRestoreId =
+    props.initialChatId ||
+    (isPanel && docId && !props.prompt ? readStoredDocChatId(docId) : null) ||
+    NEW_CHAT_ID;
   const [selectedModelId, setSelectedModelId] =
     useState<string>(getPreferredModelId);
   const [executionMode, setExecutionMode] = useState<ExecutionMode>(
     readStoredExecutionMode
   );
   // The chat id used for the next mount of `ChatPane`. Empty for "new chat".
-  const [pendingChatId, setPendingChatId] = useState<string>(
-    props.initialChatId || NEW_CHAT_ID
-  );
+  // Populated only after `applyChat` finishes loading messages so `ChatPane`
+  // never mounts with an existing id and an empty message list.
+  const [pendingChatId, setPendingChatId] = useState<string>(NEW_CHAT_ID);
   // The chat id of the chat the user is currently looking at. Used for the
-  // sidebar highlight; updated both when switching chats and when ChatPane
+  // history highlight; updated both when switching chats and when ChatPane
   // auto-creates a new chat after the first message.
-  const [activeChatId, setActiveChatId] = useState<string>(
-    props.initialChatId || NEW_CHAT_ID
-  );
+  const [activeChatId, setActiveChatId] = useState<string>(initialRestoreId);
   const [initialMessages, setInitialMessages] = useState<UIMessage[]>([]);
   // Title of the chat being resumed, so ChatPane doesn't regenerate it.
   const [initialTitle, setInitialTitle] = useState<string>('');
+  const [activeTitle, setActiveTitle] = useState<string>('');
   const [chats, setChats] = useState<ChatSummary[]>([]);
+  const [loadingChat, setLoadingChat] = useState<boolean>(!!initialRestoreId);
+  const [loadingHistory, setLoadingHistory] = useState<boolean>(false);
   // Bumped to force ChatPane to remount on explicit user actions ("new chat",
-  // "open chat"). Auto-assigning a chat id from ChatPane does NOT bump this,
-  // so messages aren't lost mid-conversation.
+  // "open chat", switching documents). Auto-assigning a chat id from ChatPane
+  // does NOT bump this, so messages aren't lost mid-conversation.
   const [resetKey, setResetKey] = useState(0);
   // Id of the last prompt sent, so a remounted ChatPane (e.g. "new chat")
   // doesn't send it again.
@@ -438,41 +449,78 @@ function ChatExperience(props: {
   const pendingPrompt =
     props.prompt && props.prompt.id !== sentPromptId ? props.prompt : undefined;
 
+  const currentDocIdRef = useRef(docId);
+  currentDocIdRef.current = docId;
+  const prevDocIdRef = useRef(docId);
+  // Monotonic counter so stale async chat loads don't clobber newer selections
+  // or document switches.
+  const loadRequestIdRef = useRef(0);
+
+  const resetToFreshChat = () => {
+    loadRequestIdRef.current++;
+    setLoadingChat(false);
+    setSelectedModelId(getPreferredModelId());
+    setPendingChatId(NEW_CHAT_ID);
+    setActiveChatId(NEW_CHAT_ID);
+    setInitialMessages([]);
+    setInitialTitle('');
+    setActiveTitle('');
+    setResetKey((k) => k + 1);
+  };
+
   const refreshChats = async () => {
-    if (isPanel) {
+    if (isPanel && !docId) {
+      setChats([]);
       return;
     }
+    const targetDocId = docId;
+    setLoadingHistory(true);
     try {
-      const chats = await listStoredChats();
-      setChats(chats);
+      const nextChats = await listStoredChats(
+        isPanel ? {docId: targetDocId} : undefined
+      );
+      if (currentDocIdRef.current === targetDocId) {
+        setChats(nextChats);
+      }
     } catch (err) {
       console.error('failed to load chat list', err);
+    } finally {
+      if (currentDocIdRef.current === targetDocId) {
+        setLoadingHistory(false);
+      }
     }
   };
 
-  useEffect(() => {
-    refreshChats();
-    // If a chat id was provided via the URL, load it on mount.
-    if (!isPanel && props.initialChatId) {
-      loadChat(props.initialChatId);
-    }
-  }, []);
-
-  useEffect(() => {
-    persistExecutionMode(executionMode);
-  }, [executionMode]);
-
   /** Fetches a chat by id and applies it to state. */
-  const applyChat = async (id: string): Promise<boolean> => {
+  const applyChat = async (
+    id: string,
+    options?: {clearDocOnMissing?: string}
+  ): Promise<boolean> => {
+    const requestId = ++loadRequestIdRef.current;
+    setLoadingChat(true);
     try {
       const chat = await getStoredChat(id);
+      if (loadRequestIdRef.current !== requestId) {
+        return false;
+      }
       if (!chat) {
+        if (options?.clearDocOnMissing) {
+          clearStoredDocChatId(options.clearDocOnMissing);
+        }
+        setSelectedModelId(getPreferredModelId());
+        setPendingChatId(NEW_CHAT_ID);
+        setActiveChatId(NEW_CHAT_ID);
+        setInitialMessages([]);
+        setInitialTitle('');
+        setActiveTitle('');
+        setResetKey((k) => k + 1);
         return false;
       }
       setPendingChatId(id);
       setActiveChatId(id);
       setInitialMessages((chat.messages || []) as UIMessage[]);
       setInitialTitle(chat.title || '');
+      setActiveTitle(chat.title || '');
       if (chat.modelId) {
         const exists = models.find((m) => m.id === chat.modelId);
         if (exists) {
@@ -482,38 +530,86 @@ function ChatExperience(props: {
       setResetKey((k) => k + 1);
       return true;
     } catch (err) {
-      console.error('failed to load chat', err);
+      if (loadRequestIdRef.current === requestId) {
+        console.error('failed to load chat', err);
+        setSelectedModelId(getPreferredModelId());
+        setPendingChatId(NEW_CHAT_ID);
+        setActiveChatId(NEW_CHAT_ID);
+        setInitialMessages([]);
+        setInitialTitle('');
+        setActiveTitle('');
+        setResetKey((k) => k + 1);
+      }
       return false;
+    } finally {
+      if (loadRequestIdRef.current === requestId) {
+        setLoadingChat(false);
+      }
     }
   };
 
-  const loadChat = (id: string) => applyChat(id);
+  useEffect(() => {
+    const docChanged = prevDocIdRef.current !== docId;
+    prevDocIdRef.current = docId;
+
+    if (docChanged && isPanel) {
+      setChats([]);
+    }
+    refreshChats();
+
+    const explicitInitialId = !docChanged ? props.initialChatId : undefined;
+    const storedDocChatId =
+      isPanel && docId && !props.prompt ? readStoredDocChatId(docId) : null;
+    const targetId = explicitInitialId || storedDocChatId;
+    if (targetId) {
+      applyChat(targetId, {
+        clearDocOnMissing:
+          !explicitInitialId && isPanel && docId ? docId : undefined,
+      });
+      return;
+    }
+
+    if (docChanged) {
+      resetToFreshChat();
+    }
+  }, [isPanel, docId]);
+
+  useEffect(() => {
+    persistExecutionMode(executionMode);
+  }, [executionMode]);
 
   const startNewChat = () => {
-    setSelectedModelId(getPreferredModelId());
-    setPendingChatId(NEW_CHAT_ID);
-    setActiveChatId(NEW_CHAT_ID);
-    setInitialMessages([]);
-    setInitialTitle('');
-    setResetKey((k) => k + 1);
+    if (isPanel && docId) {
+      clearStoredDocChatId(docId);
+    }
+    resetToFreshChat();
     if (!isPanel) {
       route('/cms/ai');
     }
   };
 
   const openChat = async (id: string) => {
-    if (id === activeChatId) {
+    if (id === activeChatId && !loadingChat) {
       return;
     }
     const ok = await applyChat(id);
-    if (ok && !isPanel) {
-      route(`/cms/ai/chat/${id}`);
+    if (ok) {
+      if (isPanel && docId) {
+        persistDocChatId(docId, id);
+      } else if (!isPanel) {
+        route(`/cms/ai/chat/${id}`);
+      }
+    } else {
+      refreshChats();
     }
   };
 
   const deleteChat = async (id: string) => {
     try {
       await deleteStoredChat(id);
+      if (isPanel && docId && readStoredDocChatId(docId) === id) {
+        clearStoredDocChatId(docId);
+      }
       if (activeChatId === id) {
         startNewChat();
       }
@@ -531,6 +627,9 @@ function ChatExperience(props: {
     persistSelectedModel(id);
   };
 
+  const activeChatTitle =
+    chats.find((c) => c.id === activeChatId)?.title || activeTitle;
+
   return (
     <div className="RootAIChat__layout flex min-h-0 flex-1">
       {!isPanel && (
@@ -545,7 +644,18 @@ function ChatExperience(props: {
       )}
       <div className="RootAIChat__main relative flex min-h-0 min-w-0 flex-1 flex-col">
         {isPanel ? (
-          <PanelHeader onNewChat={startNewChat} onClose={props.onClose} />
+          <PanelHeader
+            showHistory={showPanelHistory}
+            chats={chats}
+            activeChatId={activeChatId}
+            activeTitle={activeChatTitle}
+            loadingHistory={loadingHistory}
+            onRefreshHistory={refreshChats}
+            onSelectChat={openChat}
+            onDeleteChat={deleteChat}
+            onNewChat={startNewChat}
+            onClose={props.onClose}
+          />
         ) : (
           <MobileHeader
             chats={chats}
@@ -555,46 +665,86 @@ function ChatExperience(props: {
             onDelete={deleteChat}
           />
         )}
-        <ChatPane
-          key={resetKey}
-          initialChatId={pendingChatId}
-          initialTitle={initialTitle}
-          model={selectedModel}
-          initialMessages={initialMessages}
-          executionMode={executionMode}
-          canAutoApply={props.config.canAutoApply ?? false}
-          skills={props.config.skills || []}
-          models={models}
-          selectedModel={selectedModel}
-          docContext={props.docContext}
-          releaseContext={props.releaseContext}
-          prompt={pendingPrompt}
-          onPromptSent={setSentPromptId}
-          suggestedPrompts={props.suggestedPrompts}
-          onSelectModel={selectModel}
-          onSelectExecutionMode={setExecutionMode}
-          onChatPersisted={(id) => {
-            setActiveChatId(id);
-            refreshChats();
-            if (!isPanel) {
-              // Update URL when the chat is first persisted (new chat).
-              window.history.replaceState(null, '', `/cms/ai/chat/${id}`);
-            }
-          }}
-        />
+        {loadingChat ? (
+          <div className="RootAIChat__loading flex flex-1 items-center justify-center text-muted">
+            <Spinner size="lg" />
+          </div>
+        ) : (
+          <ChatPane
+            key={resetKey}
+            initialChatId={pendingChatId}
+            initialTitle={initialTitle}
+            model={selectedModel}
+            initialMessages={initialMessages}
+            executionMode={executionMode}
+            canAutoApply={props.config.canAutoApply ?? false}
+            skills={props.config.skills || []}
+            models={models}
+            selectedModel={selectedModel}
+            docContext={props.docContext}
+            releaseContext={props.releaseContext}
+            prompt={pendingPrompt}
+            onPromptSent={setSentPromptId}
+            suggestedPrompts={props.suggestedPrompts}
+            onSelectModel={selectModel}
+            onSelectExecutionMode={setExecutionMode}
+            onChatPersisted={(id, chatDocId, title) => {
+              if (isPanel && chatDocId) {
+                persistDocChatId(chatDocId, id);
+              }
+              if (chatDocId !== currentDocIdRef.current) {
+                return;
+              }
+              setActiveChatId(id);
+              if (title) {
+                setActiveTitle(title);
+              }
+              refreshChats();
+              if (!isPanel) {
+                // Update URL when the chat is first persisted (new chat).
+                window.history.replaceState(null, '', `/cms/ai/chat/${id}`);
+              }
+            }}
+          />
+        )}
       </div>
     </div>
   );
 }
 
-function PanelHeader(props: {onNewChat: () => void; onClose?: () => void}) {
+function PanelHeader(props: {
+  showHistory: boolean;
+  chats: ChatSummary[];
+  activeChatId: string;
+  activeTitle?: string;
+  loadingHistory: boolean;
+  onRefreshHistory: () => void;
+  onSelectChat: (id: string) => void;
+  onDeleteChat: (id: string) => void;
+  onNewChat: () => void;
+  onClose?: () => void;
+}) {
+  const heading = props.activeTitle || 'Root AI';
   return (
     <div className="RootAIChat__panelHeader flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-3">
-      <div className="RootAIChat__panelHeader__title flex items-center gap-1.5 text-sm font-semibold">
-        <IconRobot size={14} />
-        <span>Root AI</span>
+      <div
+        className="RootAIChat__panelHeader__title flex min-w-0 items-center gap-1.5 text-sm font-semibold"
+        title={heading}
+      >
+        <IconRobot size={14} className="shrink-0" />
+        <span className="truncate">{heading}</span>
       </div>
-      <div className="RootAIChat__panelHeader__actions flex items-center gap-0.5">
+      <div className="RootAIChat__panelHeader__actions flex shrink-0 items-center gap-0.5">
+        {props.showHistory && (
+          <PanelHistoryPopover
+            chats={props.chats}
+            activeChatId={props.activeChatId}
+            loading={props.loadingHistory}
+            onRefresh={props.onRefreshHistory}
+            onSelect={props.onSelectChat}
+            onDelete={props.onDeleteChat}
+          />
+        )}
         <IconButton size="xs" label="New chat" onClick={props.onNewChat}>
           <IconMessageCirclePlus />
         </IconButton>
@@ -605,6 +755,137 @@ function PanelHeader(props: {onNewChat: () => void; onClose?: () => void}) {
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Dropdown in the document panel header listing past chats for the active
+ * document, with a link to all chats on `/cms/ai`.
+ */
+function PanelHistoryPopover(props: {
+  chats: ChatSummary[];
+  activeChatId: string;
+  loading: boolean;
+  onRefresh: () => void;
+  onSelect: (id: string) => void;
+  onDelete: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Popover
+      className="RootAIChat__historyPopover p-0"
+      label="Chat history"
+      placement="bottom-end"
+      width={280}
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+        if (nextOpen) {
+          props.onRefresh();
+        }
+      }}
+      trigger={
+        <IconButton
+          size="xs"
+          label="Chat history"
+          className="RootAIChat__panelHeader__history"
+        >
+          <IconHistory />
+        </IconButton>
+      }
+    >
+      <div className="RootAIChat__historyPopover__header flex items-center justify-between border-b border-border px-3 py-2 text-xs font-medium text-muted">
+        <span>Chat history</span>
+      </div>
+      <div className="RootAIChat__historyPopover__list flex max-h-72 flex-col gap-0.5 overflow-y-auto p-1">
+        {props.loading && props.chats.length === 0 ? (
+          <div className="RootAIChat__historyPopover__loading flex items-center justify-center py-4 text-muted">
+            <Spinner size="sm" />
+          </div>
+        ) : props.chats.length === 0 ? (
+          <div className="RootAIChat__historyPopover__empty px-2 py-4 text-center text-sm text-muted">
+            No past chats for this document.
+          </div>
+        ) : (
+          props.chats.map((chat) => {
+            const active = chat.id === props.activeChatId;
+            const title = chat.title || 'Untitled chat';
+            return (
+              <div
+                key={chat.id}
+                className={cn(
+                  'RootAIChat__historyPopover__item group/item flex items-center gap-1 rounded-sm pr-1 transition-colors hover:bg-surface-hover',
+                  active && 'bg-surface-active'
+                )}
+              >
+                <a
+                  href={`/cms/ai/chat/${chat.id}`}
+                  title={title}
+                  aria-current={active ? 'true' : undefined}
+                  className="RootAIChat__historyPopover__item__link flex min-w-0 flex-1 flex-col gap-0.5 rounded-sm py-1.5 pr-1 pl-2.5 text-left text-fg no-underline focus-visible:outline-2 focus-visible:outline-focus pointer-coarse:py-2.5"
+                  onClick={(e) => {
+                    // Let modifier/middle clicks open `/cms/ai/chat/:id` in a
+                    // new tab natively; normal clicks reopen in-place.
+                    if (
+                      e.metaKey ||
+                      e.ctrlKey ||
+                      e.shiftKey ||
+                      e.altKey ||
+                      e.button !== 0
+                    ) {
+                      setOpen(false);
+                      return;
+                    }
+                    e.preventDefault();
+                    setOpen(false);
+                    props.onSelect(chat.id);
+                  }}
+                >
+                  <span className="RootAIChat__historyPopover__item__title flex items-center gap-1.5 text-sm font-medium">
+                    <span className="min-w-0 flex-1 truncate">{title}</span>
+                    {active && (
+                      <IconCheck
+                        size={14}
+                        className="shrink-0 text-muted"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </span>
+                  {chat.modifiedAt > 0 && (
+                    <span className="RootAIChat__historyPopover__item__time text-xs text-muted">
+                      {getTimeAgo(chat.modifiedAt)}
+                    </span>
+                  )}
+                </a>
+                <IconButton
+                  size="xs"
+                  label="Delete chat"
+                  className="RootAIChat__historyPopover__item__delete text-muted opacity-0 transition-opacity focus-visible:opacity-100 group-hover/item:opacity-100 pointer-coarse:opacity-100"
+                  onClick={() => {
+                    if (window.confirm('Delete this chat?')) {
+                      props.onDelete(chat.id);
+                    }
+                  }}
+                >
+                  <IconTrash />
+                </IconButton>
+              </div>
+            );
+          })
+        )}
+      </div>
+      <div className="RootAIChat__historyPopover__footer border-t border-border p-1">
+        <a
+          href="/cms/ai"
+          className="RootAIChat__historyPopover__allLink flex items-center justify-between gap-2 rounded-sm px-2.5 py-1.5 text-sm font-medium text-muted no-underline transition-colors hover:bg-surface-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-focus pointer-coarse:py-2.5"
+          onClick={() => setOpen(false)}
+        >
+          <span>All chats</span>
+          <IconArrowUpRight size={14} aria-hidden="true" />
+        </a>
+      </div>
+    </Popover>
   );
 }
 
@@ -843,14 +1124,17 @@ function ChatPane(props: {
   suggestedPrompts?: string[];
   onSelectModel: (id: string) => void;
   onSelectExecutionMode: (mode: ExecutionMode) => void;
-  onChatPersisted: (id: string) => void;
+  onChatPersisted: (id: string, docId?: string, title?: string) => void;
 }) {
-  // Lock in the chat id for the lifetime of this mount. We generate one
-  // client-side for new chats. Subsequent prop changes do NOT update this so
-  // an in-flight conversation isn't disrupted when the parent learns the id
-  // via `onChatPersisted`.
+  // Lock in the chat id and associated document id for the lifetime of this
+  // mount. We generate a chat id client-side for new chats. Subsequent prop
+  // changes do NOT update these so an in-flight conversation isn't disrupted
+  // when the parent learns the id via `onChatPersisted` or switches documents.
   const [effectiveChatId] = useState<string>(
     () => props.initialChatId || generateChatId()
+  );
+  const [chatDocId] = useState<string | undefined>(
+    () => props.docContext?.docId
   );
   const modelRef = useRef(props.model?.id);
   modelRef.current = props.model?.id;
@@ -1048,8 +1332,8 @@ function ChatPane(props: {
   const persistChat = useCallback(
     async (finalMessages: UIMessage[]) => {
       const model = modelConfigRef.current;
+      let title = titleRef.current;
       try {
-        let title = titleRef.current;
         if (!title && model) {
           const generated = await generateChatTitle(model, finalMessages);
           if (generated && generated !== 'New chat') {
@@ -1061,13 +1345,18 @@ function ChatPane(props: {
           messages: finalMessages,
           modelId: model?.id || modelRef.current,
           title: title || undefined,
+          docId: chatDocId,
         });
+        onChatPersistedRef.current(
+          effectiveChatId,
+          chatDocId,
+          title || undefined
+        );
       } catch (err) {
         console.error('failed to persist chat history', err);
       }
-      onChatPersistedRef.current(effectiveChatId);
     },
-    [effectiveChatId]
+    [effectiveChatId, chatDocId]
   );
 
   // Streams directly from the browser to the provider. A non-streaming
