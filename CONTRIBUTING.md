@@ -13,24 +13,26 @@ To get started:
 
 ## Pull Request Guidelines
 
-- Write a clear, concise lowercase PR title and commit summary in the imperative mood (e.g. `add dark theme to CMS`, `fix dev server 404 handling`). No conventional commit prefixes (`feat:`, `fix:`, etc.). Keep the first line of the commit message, PR title, and `.changes/` summary in sync.
-- Any user-facing change that should appear in `CHANGELOG.md` should include a changelog entry in `.changes/` (see "Adding a Changelog Entry" below).
+- Write a clear, concise lowercase PR title and commit summary in the imperative mood (e.g. `add dark theme to CMS`, `fix dev server 404 handling`). No conventional commit prefixes (`feat:`, `fix:`, etc.). Keep the first line of the commit message, PR title, and `.changelog/` summary in sync.
+- Any user-facing change that should appear in `CHANGELOG.md` should include a changelog entry in `.changelog/` referencing the PR number (see "Adding a Changelog Entry" below).
 
 ## Adding a Changelog Entry
 
-1. Run `pnpm change` and follow the prompts (or pass flags directly: `pnpm change -- "add dark theme to CMS" --packages root-cms`).
-1. Or create `.changes/<short-slug>.md` directly:
+1. Open your PR first so it has a PR number.
+1. Run `pnpm change` and follow the prompts (or pass flags directly: `pnpm change -- "add dark theme to CMS" --packages root-cms --pr 1234`).
+1. Or create `.changelog/<short-slug>.md` directly:
 
    ```markdown
    ---
    packages: [root-cms]
+   pr: 1234
    ---
 
    add dark theme to CMS
    ```
 
    Frontmatter is optional. By default, releases perform a `patch` bump. Add `bump: minor` or `bump: major` to the frontmatter if the change requires a minor or major release.
-1. Commit the new `.changes/<short-slug>.md` file with your PR.
+1. Commit and push the new `.changelog/<short-slug>.md` file to your PR branch.
 
 ## Releases and Branching
 

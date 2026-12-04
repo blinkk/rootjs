@@ -2,11 +2,11 @@
  * Determines what release action CI should take on a push to `main`:
  *
  * - `prerelease`: package versions have a prerelease suffix (e.g. `5.0.0-alpha.0`),
- *   no stable `version` override is set in `.changes/release.json`, and at least
+ *   no stable `version` override is set in `.changelog/release.json`, and at least
  *   one synced package directory changed in the push.
  * - `prerelease-skip`: in prerelease mode, but the push did not touch any
  *   synced package directory.
- * - `version`: pending `.changes/*.md` entries exist (or `.changes/release.json`
+ * - `version`: pending `.changelog/*.md` entries exist (or `.changelog/release.json`
  *   specifies an explicit target `version`, e.g. to graduate from prerelease).
  * - `publish`: no pending entries, and the current synced version is not yet
  *   published on npm.
@@ -35,11 +35,11 @@ export type ReleaseMode =
 
 /** Inputs for resolving the release mode. */
 export interface DetectInput {
-  /** Parsed `.changes/release.json`. */
+  /** Parsed `.changelog/release.json`. */
   config: ReleaseConfig;
   /** Current synced version from the core packages' `package.json` files. */
   currentVersion: string;
-  /** Number of pending `.changes/*.md` files. */
+  /** Number of pending `.changelog/*.md` files. */
   pendingEntryCount: number;
   /** Whether the push modified files inside any synced package directory. */
   syncedPackagesChanged: boolean;
@@ -67,7 +67,7 @@ export async function resolveReleaseMode(
     input;
   const parsed = parseVersion(currentVersion);
 
-  // Explicit `version` in `.changes/release.json` always opens/updates a
+  // Explicit `version` in `.changelog/release.json` always opens/updates a
   // stable Release PR (including graduating from a prerelease).
   if (config.version) {
     return {mode: 'version', version: currentVersion, preid: ''};
@@ -82,7 +82,7 @@ export async function resolveReleaseMode(
     };
   }
 
-  // Stable mode: pending `.changes/*.md` entries -> open/update Release PR.
+  // Stable mode: pending `.changelog/*.md` entries -> open/update Release PR.
   if (pendingEntryCount > 0) {
     return {mode: 'version', version: currentVersion, preid: ''};
   }

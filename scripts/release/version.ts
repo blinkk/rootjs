@@ -1,12 +1,12 @@
 /**
  * Prepares a release by computing the next synced version, updating all synced
  * `package.json` files (and internal `peerDependencies`), prepending rendered
- * notes to root `CHANGELOG.md`, removing consumed `.changes/*.md` files, and
- * resetting `.changes/release.json`.
+ * notes to root `CHANGELOG.md`, removing consumed `.changelog/*.md` files, and
+ * resetting `.changelog/release.json`.
  *
  * Also supports `--set <version>` to directly synchronize all core packages to
  * a specific version (e.g. `5.0.0-alpha.0` to enter alpha) without modifying
- * `CHANGELOG.md` or `.changes/*.md`.
+ * `CHANGELOG.md` or `.changelog/*.md`.
  *
  * Usage:
  *   node scripts/release/version.ts
@@ -43,11 +43,11 @@ import type {BumpType, ReleaseConfig} from './config.ts';
 
 /** Options for computing the target release version. */
 export interface ComputeVersionInput {
-  /** Parsed `.changes/release.json`. */
+  /** Parsed `.changelog/release.json`. */
   config: ReleaseConfig;
   /** Current synced version across packages. */
   currentVersion: string;
-  /** Pending `.changes/*.md` entries. */
+  /** Pending `.changelog/*.md` entries. */
   entries: ChangeEntry[];
   /** Optional CLI `--bump` override. */
   cliBump?: BumpType;
@@ -105,7 +105,7 @@ export function renderReleasePrBody(
     notes,
     '',
     '---',
-    '_Need a `minor` or `major` bump instead of `patch`? Set `"bump": "minor"` (or `"major"`) in `.changes/release.json` or in a `.changes/*.md` file on `main`._',
+    '_Need a `minor` or `major` bump instead of `patch`? Set `"bump": "minor"` (or `"major"`) in `.changelog/release.json` or in a `.changelog/*.md` file on `main`._',
     '',
   ].join('\n');
 }
@@ -183,7 +183,7 @@ async function main() {
   const entries = await readChangeEntries();
 
   if (entries.length === 0 && !config.version && !args.cliBump) {
-    console.log('No pending changelog entries found in .changes/.');
+    console.log('No pending changelog entries found in .changelog/.');
     await writeGitHubOutput({version: currentVersion, changed: 'false'});
     return;
   }
@@ -214,7 +214,7 @@ async function main() {
     console.log(section);
     console.log('\n--- Consumed files ---');
     for (const entry of entries) {
-      console.log(`  .changes/${entry.file}`);
+      console.log(`  .changelog/${entry.file}`);
     }
     await writeGitHubOutput({version: targetVersion, changed: 'true'});
     return;
@@ -229,13 +229,13 @@ async function main() {
 
   for (const entry of entries) {
     await unlink(entry.filePath);
-    console.log(`Removed .changes/${entry.file}`);
+    console.log(`Removed .changelog/${entry.file}`);
   }
 
-  // Reset one-shot bump/version overrides in `.changes/release.json`.
+  // Reset one-shot bump/version overrides in `.changelog/release.json`.
   if (config.bump !== 'patch' || config.version !== undefined) {
     await writeReleaseConfig({packages: config.packages, bump: 'patch'});
-    console.log('Reset .changes/release.json');
+    console.log('Reset .changelog/release.json');
   }
 
   if (args.notesOut) {

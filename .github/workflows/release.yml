@@ -67,8 +67,8 @@ jobs:
             --before "${{ github.event.before }}" \
             --after "${{ github.sha }}"
 
-  # Opens or updates the Release PR when pending `.changes/*.md` entries exist
-  # (or `.changes/release.json` sets an explicit target `version`).
+  # Opens or updates the Release PR when pending `.changelog/*.md` entries exist
+  # (or `.changelog/release.json` sets an explicit target `version`).
   version:
     name: Update Release PR
     needs: detect

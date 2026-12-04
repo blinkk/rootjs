@@ -156,8 +156,8 @@ and field builders) come from `packages/root-cms/core/schema.ts`.
 
 ### Version Control & Contributions
 
-- **Commit Messages**: Write clear, concise lowercase git summaries in the imperative mood (e.g. `add dark theme to CMS`, `fix contributor Firestore security rules`). Do not use conventional commit prefixes (`feat:`, `fix:`, `chore:`, etc.). Keep the first line in sync with the PR title and `.changes/` entry.
-- **Changelog Entries**: Add a file under `.changes/` (via `pnpm change` or by creating `.changes/<short-slug>.md` directly) when a change is worth mentioning in `CHANGELOG.md`. Skip trivial cleanups, style tweaks, and docs-only changes. Use a single-line lowercase summary matching the first line of the commit message and PR title (with optional `packages: [root, root-cms]` frontmatter). Releases default to `patch`; only set `bump: minor` or `bump: major` when requested or warranted. See `RELEASING.md` for details.
+- **Commit Messages**: Write clear, concise lowercase git summaries in the imperative mood (e.g. `add dark theme to CMS`, `fix contributor Firestore security rules`). Do not use conventional commit prefixes (`feat:`, `fix:`, `chore:`, etc.). Keep the first line in sync with the PR title and `.changelog/` entry.
+- **Changelog Entries**: Create the PR first so it has a PR number, then add a file under `.changelog/` (via `pnpm change -- "<summary>" --packages <pkg> --pr <number>` or by creating `.changelog/<short-slug>.md` directly) referencing `pr: <number>` in frontmatter, and push it to the PR branch. Skip trivial cleanups, style tweaks, and docs-only changes. Use a single-line lowercase summary matching the first line of the commit message and PR title (with optional `packages: [root, root-cms]` frontmatter). Releases default to `patch`; only set `bump: minor` or `bump: major` when requested or warranted. See `RELEASING.md` for details.
 - **Linting**: Run `pnpm lint` and ensure it passes.
 
 ### Code Conventions
