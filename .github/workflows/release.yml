@@ -188,6 +188,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
+      # firebase-tools is installed globally instead of as a workspace
+      # dependency. See CONTRIBUTING.md.
+      - name: Install firebase-tools
+        run: npm install -g firebase-tools@15
+
       - name: Install playwright deps
         working-directory: ./packages/root-cms
         run: pnpm exec playwright install chromium
@@ -281,6 +286,11 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install
+
+      # firebase-tools is installed globally instead of as a workspace
+      # dependency. See CONTRIBUTING.md.
+      - name: Install firebase-tools
+        run: npm install -g firebase-tools@15
 
       - name: Install playwright deps
         working-directory: ./packages/root-cms

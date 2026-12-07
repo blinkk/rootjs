@@ -41,6 +41,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
+      # firebase-tools is installed globally instead of as a workspace
+      # dependency. See CONTRIBUTING.md.
+      - name: Install firebase-tools
+        run: npm install -g firebase-tools@15
+
       - name: Get pnpm store directory
         shell: bash
         run: |

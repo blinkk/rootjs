@@ -11,6 +11,19 @@ To get started:
 1. Run `pnpm dev` in any examples folder to start a dev server.
 1. If you are developing a root package, you can go into the package's folder and run `pnpm dev` to automatically rebuild whenever you change its code.
 
+## Running Tests
+
+The `@blinkk/root-cms` tests run inside the Firestore emulator, which is started
+with the [Firebase CLI](https://firebase.google.com/docs/cli). The CLI is not a
+dependency of this repo, so install it globally before running `pnpm test`:
+
+```sh
+npm install -g firebase-tools
+```
+
+The emulator also needs a JDK (Java 21 or above). The same global `firebase`
+command is used to deploy the docs site (`pnpm deploy` in `docs/`).
+
 ## Pull Request Guidelines
 
 - Write a clear, concise lowercase PR title and commit summary in the imperative mood (e.g. `add dark theme to CMS`, `fix dev server 404 handling`). No conventional commit prefixes (`feat:`, `fix:`, etc.). Keep the first line of the commit message, PR title, and `.changelog/` summary in sync.

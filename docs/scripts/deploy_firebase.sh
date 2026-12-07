@@ -19,7 +19,7 @@ max_attempts="${FIREBASE_DEPLOY_MAX_ATTEMPTS:-3}"
 retry_delay="${FIREBASE_DEPLOY_RETRY_DELAY:-15}"
 
 attempt=1
-until pnpm exec firebase "$@"; do
+until firebase "$@"; do
   if [[ "$attempt" -ge "$max_attempts" ]]; then
     echo "firebase $1 failed after ${max_attempts} attempts." >&2
     exit 1

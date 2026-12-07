@@ -8,7 +8,6 @@ allowBuilds:
   '@parcel/watcher': false
   esbuild: true
   protobufjs: true
-  re2: true
   unrs-resolver: true
 autoInstallPeers: false
 minimumReleaseAgeExclude:
