@@ -57,7 +57,7 @@
     }
   },
   "scripts": {
-    "build": "rm -rf dist && concurrently -n \"core,signin,ui\" npm:build:core npm:build:signin npm:build:ui && pnpm build:ui:compress",
+    "build": "rm -rf dist && node ../../scripts/run-parallel.ts build:core build:signin build:ui && pnpm build:ui:compress",
     "build:core": "node ../../scripts/build-esbuild.ts ./esbuild.config.json",
     "build:ui": "pnpm build:ui:css && pnpm build:ui:bundle && pnpm build:ui:runtime && pnpm build:ui:check && pnpm build:ui:clean",
     "build:ui:css": "tailwindcss -i ui/styles/tailwind.css -o ui/styles/tailwind.out.css",
@@ -67,7 +67,7 @@
     "build:ui:clean": "rm -f dist/ui-meta.json dist/ui/*-*.css dist/ui/*.css.map dist/ui/*.br",
     "build:ui:compress": "node scripts/compress-ui.ts",
     "build:signin": "esbuild signin/signin.tsx --bundle --minify --tsconfig=signin/tsconfig.json --outdir=dist/ui --legal-comments=external",
-    "dev": "rm -rf dist && pnpm build:ui:css && concurrently -k -n \"core,signin,css,ui,runtime\" npm:dev:core npm:dev:signin npm:dev:ui:css npm:dev:ui npm:dev:ui:runtime",
+    "dev": "rm -rf dist && pnpm build:ui:css && node ../../scripts/run-parallel.ts --kill-others dev:core dev:signin dev:ui:css dev:ui dev:ui:runtime",
     "dev:core": "pnpm build:core --watch",
     "dev:signin": "pnpm build:signin --watch",
     "dev:ui:css": "pnpm build:ui:css --watch=always",
@@ -145,7 +145,6 @@
     "@vitest/browser": "4.1.12",
     "@vitest/browser-playwright": "4.1.12",
     "axe-core": "4.14.0",
-    "concurrently": "10.1.0",
     "esbuild": "0.28.2",
     "firebase": "12.19.0",
     "firebase-admin": "14.5.1",

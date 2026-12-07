@@ -3,7 +3,7 @@
  * their lifetimes so neither outlives the other.
  *
  * Each child runs in its own process group so that its entire process tree
- * (pnpm, concurrently, esbuild, tsc, etc.) can be killed at once when either
+ * (pnpm, esbuild, tsc, etc.) can be killed at once when either
  * side exits or this script is stopped (ctrl+c, ctrl+d, a crash, SIGTERM,
  * etc.). Signaling only the direct child is not enough, since the pnpm
  * wrappers in between don't forward signals to their descendants.
