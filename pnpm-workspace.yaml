@@ -44,3 +44,6 @@ minimumReleaseAgeExclude:
   - '@ai-sdk/react@4.0.116'
   - ai@7.0.113
 verifyDepsBeforeRun: warn
+overrides:
+  # firebase pins @grpc/grpc-js to ~1.9, which has known advisories.
+  '@firebase/firestore>@grpc/grpc-js': ^1.14.5
