@@ -22,7 +22,6 @@ import {
 } from 'firebase-admin/app';
 import {getAuth, DecodedIdToken} from 'firebase-admin/auth';
 import {Firestore, getFirestore} from 'firebase-admin/firestore';
-import * as jsonwebtoken from 'jsonwebtoken';
 import sirv from 'sirv';
 import {MAX_CSV_IMPORT_BYTES} from '../shared/csv.js';
 import {SSEEvent, SSESchemaChangedEvent} from '../shared/sse.js';
@@ -967,6 +966,26 @@ function isExpired(decodedIdToken: DecodedIdToken) {
   return ts >= decodedIdToken.exp;
 }
 
+/**
+ * Decodes a JWT's payload without verifying its signature. Only used on local
+ * dev, where verifying id tokens would require a service account. Returns
+ * `null` if the token is malformed.
+ */
+function decodeJwtPayload(token: string): Record<string, any> | null {
+  const segments = token.split('.');
+  if (segments.length !== 3) {
+    return null;
+  }
+  try {
+    const payload = JSON.parse(
+      Buffer.from(segments[1], 'base64url').toString('utf8')
+    );
+    return payload && typeof payload === 'object' ? payload : null;
+  } catch {
+    return null;
+  }
+}
+
 function getFirebaseApp(gcpProjectId: string): App {
   const appName = 'root-cms';
   try {
@@ -1118,7 +1137,7 @@ export function cmsPlugin(options: CMSPluginOptions): CMSPlugin {
     // this just bypasses the initial server check before the ui is rendered.
     try {
       if (process.env.NODE_ENV === 'development') {
-        const jwt = jsonwebtoken.decode(idToken) as jsonwebtoken.JwtPayload;
+        const jwt = decodeJwtPayload(idToken);
         if (!jwt?.email || !jwt?.email_verified) {
           console.log('login failed: email unverified');
           return {authorized: false, reason: 'login failed'};
@@ -1240,7 +1259,7 @@ export function cmsPlugin(options: CMSPluginOptions): CMSPlugin {
     // On local dev, verify the decoded idToken has a valid email. The firebase
     // auth verification otherwise would require a service account.
     if (process.env.NODE_ENV === 'development') {
-      const jwt = jsonwebtoken.decode(sessionCookie) as jsonwebtoken.JwtPayload;
+      const jwt = decodeJwtPayload(sessionCookie);
       if (!jwt?.email || !jwt?.email_verified) {
         return null;
       }

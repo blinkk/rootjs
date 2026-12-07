@@ -1,15 +1,117 @@
+import fs from 'node:fs';
 import path from 'node:path';
-import {
-  getWorkspaceInfos,
-  getWorkspaceManagerRoot,
-  PackageInfo,
-} from 'workspace-tools';
+import {load as loadYaml} from 'js-yaml';
 import {fileExistsSync, loadJsonSync} from '../utils/fsutils.js';
+
+/** Fields read from a `package.json` file. */
+export interface PackageInfo {
+  name: string;
+  version: string;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+  workspaces?: string[] | {packages?: string[]};
+  [key: string]: any;
+}
 
 interface WorkspacePackage {
   name: string;
   path: string;
   packageJson: PackageInfo;
+}
+
+/**
+ * Files that mark the root of a project managed by a package manager. The
+ * nearest directory containing any of these is used as the monorepo root.
+ */
+const WORKSPACE_ROOT_FILES = [
+  'lerna.json',
+  'yarn.lock',
+  'pnpm-workspace.yaml',
+  'bun.lock',
+  'bun.lockb',
+  'package-lock.json',
+];
+
+/**
+ * Walks up from `cwd` and returns the nearest directory that contains a
+ * package manager's workspace or lock file.
+ */
+function findWorkspaceRoot(cwd: string): string | undefined {
+  let dir = path.resolve(cwd);
+  while (true) {
+    if (WORKSPACE_ROOT_FILES.some((f) => fs.existsSync(path.join(dir, f)))) {
+      return dir;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) {
+      return undefined;
+    }
+    dir = parent;
+  }
+}
+
+/**
+ * Returns the workspace package globs declared at the workspace root, read
+ * from `pnpm-workspace.yaml`, the `workspaces` field in `package.json` (npm,
+ * yarn and bun), or `lerna.json`.
+ */
+function getWorkspacePatterns(workspaceRoot: string): string[] {
+  const pnpmWorkspacePath = path.join(workspaceRoot, 'pnpm-workspace.yaml');
+  if (fileExistsSync(pnpmWorkspacePath)) {
+    const config = loadYaml(fs.readFileSync(pnpmWorkspacePath, 'utf8')) as {
+      packages?: string[];
+    } | null;
+    return config?.packages || [];
+  }
+  const packageJson = loadPackageJson(path.join(workspaceRoot, 'package.json'));
+  const workspaces = packageJson?.workspaces;
+  if (Array.isArray(workspaces)) {
+    return workspaces;
+  }
+  if (workspaces?.packages) {
+    return workspaces.packages;
+  }
+  const lernaJsonPath = path.join(workspaceRoot, 'lerna.json');
+  if (fileExistsSync(lernaJsonPath)) {
+    return loadJsonSync<{packages?: string[]}>(lernaJsonPath).packages || [];
+  }
+  return [];
+}
+
+/**
+ * Lists the packages in the workspace by expanding the workspace globs.
+ */
+function getWorkspacePackages(workspaceRoot: string): WorkspacePackage[] {
+  const patterns = getWorkspacePatterns(workspaceRoot).map((pattern) =>
+    pattern.replace(/\/+$/, '')
+  );
+  const include = patterns
+    .filter((pattern) => !pattern.startsWith('!'))
+    .map((pattern) => `${pattern}/package.json`);
+  if (include.length === 0) {
+    return [];
+  }
+  const exclude = patterns
+    .filter((pattern) => pattern.startsWith('!'))
+    .flatMap((pattern) => [pattern.slice(1), `${pattern.slice(1)}/**`]);
+  const packageJsonPaths = fs.globSync(include, {
+    cwd: workspaceRoot,
+    exclude: ['**/node_modules/**', ...exclude],
+  });
+  const packages: WorkspacePackage[] = [];
+  for (const relPath of packageJsonPaths) {
+    const packageJsonPath = path.join(workspaceRoot, relPath);
+    const packageJson = loadPackageJson(packageJsonPath);
+    if (packageJson?.name) {
+      packages.push({
+        name: packageJson.name,
+        path: path.dirname(packageJsonPath),
+        packageJson: packageJson,
+      });
+    }
+  }
+  return packages;
 }
 
 export function loadPackageJson(filepath: string): PackageInfo | null {
@@ -27,12 +129,12 @@ function getMonorepoPackages(
   rootDir: string,
   monorepoRoot?: string
 ): Record<string, WorkspacePackage> {
-  const workspaceRoot = monorepoRoot ?? getWorkspaceManagerRoot(rootDir);
+  const workspaceRoot = monorepoRoot ?? findWorkspaceRoot(rootDir);
   if (!workspaceRoot) {
     return {};
   }
 
-  const workspaces = getWorkspaceInfos(workspaceRoot) || [];
+  const workspaces = getWorkspacePackages(workspaceRoot);
   const packages: Record<string, WorkspacePackage> = {};
   workspaces.forEach((workspaceInfo) => {
     packages[workspaceInfo.name] = workspaceInfo;
@@ -47,7 +149,7 @@ export function getMonorepoPackageDeps(
   rootDir: string,
   monorepoRoot?: string
 ): Record<string, string> {
-  const workspaceRoot = monorepoRoot ?? getWorkspaceManagerRoot(rootDir);
+  const workspaceRoot = monorepoRoot ?? findWorkspaceRoot(rootDir);
   if (!workspaceRoot) {
     return {};
   }
@@ -84,7 +186,7 @@ export function flattenPackageDepsFromMonorepo(
   let monorepoRoot: string | undefined;
   const resolveMonorepoRoot = () => {
     if (monorepoRoot === undefined) {
-      monorepoRoot = getWorkspaceManagerRoot(rootDir) || '';
+      monorepoRoot = findWorkspaceRoot(rootDir) || '';
     }
     return monorepoRoot;
   };
@@ -100,7 +202,7 @@ export function flattenPackageDepsFromMonorepo(
 
   const allDeps: Record<string, string> = {};
   let workspacePackages = options?.workspacePackages;
-  const getWorkspacePackages = () => {
+  const getPackages = () => {
     if (!workspacePackages) {
       workspacePackages = getMonorepoPackages(rootDir, resolveMonorepoRoot());
     }
@@ -112,7 +214,7 @@ export function flattenPackageDepsFromMonorepo(
       depName.startsWith('@blinkk/root') &&
       depVersion.startsWith('workspace:')
     ) {
-      const packageInfo = getWorkspacePackages()[depName];
+      const packageInfo = getPackages()[depName];
       if (packageInfo) {
         allDeps[depName] = packageInfo.packageJson.version;
       }
@@ -123,7 +225,7 @@ export function flattenPackageDepsFromMonorepo(
         return;
       }
       ignore.add(depName);
-      const packages = getWorkspacePackages();
+      const packages = getPackages();
       const packageInfo = packages[depName];
       if (packageInfo) {
         const workspacePackageDir = packageInfo.path;
