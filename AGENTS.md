@@ -38,8 +38,10 @@ Tests use `vitest`. `pnpm test` builds first, then runs `turbo run test`.
 
 - **root-cms unit tests run inside the Firestore emulator**
   (`firebase emulators:exec`, port 4107) and require a build first. Running bare
-  `vitest` in that package fails confusingly. The emulator needs a JDK, and
-  `firebase-tools` >= 15 requires **Java 21 or above**.
+  `vitest` in that package fails confusingly. `firebase-tools` is not a
+  workspace dependency: install it globally (`npm install -g firebase-tools`).
+  The emulator needs a JDK, and `firebase-tools` >= 15 requires **Java 21 or
+  above**.
 - **Visual tests are a separate suite**: files named `*.visual.test.tsx`, run
   with `pnpm test:visual` (Playwright/Chromium). Goldens live in a colocated
   `__screenshots__/` (gitignored, local only); regenerate with
