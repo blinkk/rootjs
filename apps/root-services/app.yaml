@@ -1,4 +1,4 @@
-runtime: go125
+runtime: go126
 service: root-services
 app_engine_apis: true
 
