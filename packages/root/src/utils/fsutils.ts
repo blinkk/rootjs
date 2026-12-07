@@ -22,8 +22,7 @@ export async function copyDir(srcdir: string, dstdir: string) {
   if (!fs.existsSync(srcdir)) {
     return;
   }
-  const {default: fsExtra} = await import('fs-extra');
-  fsExtra.copySync(srcdir, dstdir, {overwrite: true});
+  fs.cpSync(srcdir, dstdir, {recursive: true});
 }
 
 /**
@@ -40,17 +39,16 @@ export async function copyGlob(
   srcdir: string,
   dstdir: string
 ) {
-  const [{default: glob}, {default: fsExtra}] = await Promise.all([
-    import('tiny-glob'),
-    import('fs-extra'),
-  ]);
+  const {default: glob} = await import('tiny-glob');
   const files = await glob(pattern, {cwd: srcdir, filesOnly: true});
   if (files.length > 0) {
     await makeDir(dstdir);
   }
   await Promise.all(
     files.map((file) =>
-      fsExtra.copy(path.resolve(srcdir, file), path.resolve(dstdir, file))
+      fs.promises.cp(path.resolve(srcdir, file), path.resolve(dstdir, file), {
+        recursive: true,
+      })
     )
   );
 }

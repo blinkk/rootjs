@@ -1,9 +1,9 @@
 /* eslint-disable no-control-regex */
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-import fsExtra from 'fs-extra';
 import {dim, cyan} from 'kleur/colors';
 import glob from 'tiny-glob';
 import {build as viteBuild, Manifest, ManifestChunk, UserConfig} from 'vite';
@@ -378,7 +378,10 @@ export async function build(rootProjectDir?: string, options?: BuildOptions) {
   // Recursively copy files from `public` to `dist/html`.
   const publicDir = path.join(rootDir, 'public');
   if (await fileExists(publicDir)) {
-    await fsExtra.copy(publicDir, buildDir, {dereference: true});
+    await fs.promises.cp(publicDir, buildDir, {
+      recursive: true,
+      dereference: true,
+    });
   } else {
     await makeDir(buildDir);
   }
@@ -398,7 +401,7 @@ export async function build(rootProjectDir?: string, options?: BuildOptions) {
       console.log(`${assetFrom} does not exist`);
       return;
     }
-    await fsExtra.copy(assetFrom, assetTo);
+    await fs.promises.cp(assetFrom, assetTo, {recursive: true});
     printFileOutput(fileSize(assetTo), 'dist/html/', assetRelPath);
   }
 
@@ -781,7 +784,7 @@ function resolveNumThreads(
 }
 
 function fileSizeBytes(filepath: string): number {
-  return fsExtra.statSync(filepath).size;
+  return fs.statSync(filepath).size;
 }
 
 function fileSize(filepath: string) {

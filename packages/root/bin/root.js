@@ -13,7 +13,7 @@ const packageJson = require(path.join(__dirname, '../package.json'));
 // dotenv >= 18 logs an "injected env" line by default.
 dotenv.config({quiet: true});
 
-require('source-map-support').install();
+process.setSourceMapsEnabled(true);
 
 async function main(argv) {
   const cli = new CliRunner('root.js', packageJson.version);
