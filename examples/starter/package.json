@@ -18,7 +18,7 @@
   "dependencies": {
     "@blinkk/root": "workspace:*",
     "@blinkk/root-cms": "workspace:*",
-    "firebase-admin": "14.4.0"
+    "firebase-admin": "14.5.1"
   },
   "devDependencies": {
     "@types/node": "24.13.6"
