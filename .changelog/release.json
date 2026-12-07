@@ -5,5 +5,5 @@
     "@blinkk/root-cms",
     "@blinkk/root-password-protect"
   ],
-  "bump": "minor"
+  "bump": "patch"
 }

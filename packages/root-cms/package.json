@@ -1,6 +1,6 @@
 {
   "name": "@blinkk/root-cms",
-  "version": "4.7.1",
+  "version": "4.8.0",
   "author": "s@blinkk.com",
   "license": "MIT",
   "engines": {
@@ -166,7 +166,7 @@
     "yjs": "13.6.33"
   },
   "peerDependencies": {
-    "@blinkk/root": "4.7.1",
+    "@blinkk/root": "4.8.0",
     "firebase-admin": ">=11",
     "firebase-functions": ">=4"
   },
