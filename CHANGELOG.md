@@ -6,6 +6,12 @@ are documented in this file.
 
 <!-- releases -->
 
+## 4.8.0 (2026-12-07)
+
+- **root, root-cms, create-root, root-password-protect**: upgrade degit and other dependencies to fix security advisories ([#1687](https://github.com/blinkk/rootjs/pull/1687))
+- **root, root-cms**: remove unused and replaceable third-party dependencies ([#1688](https://github.com/blinkk/rootjs/pull/1688))
+- **root-cms**: update google-auth-library to v11 and drop the unused firestore pin ([#1692](https://github.com/blinkk/rootjs/pull/1692))
+
 ## 4.7.1 (2026-12-04)
 
 - **root-cms**: disable MiniSearch autoVacuum in SearchIndexService ([#1684](https://github.com/blinkk/rootjs/pull/1684))
