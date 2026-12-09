@@ -1635,11 +1635,22 @@ export function cmsPlugin(options: CMSPluginOptions): CMSPlugin {
               getCollectionSchema,
               cacheDir: translationsMigrationCacheDir(ctx.rootDir),
             });
+            if (res.skipped && res.status === 'running') {
+              return {
+                status: 'warn',
+                message:
+                  'v1 -> v2 translations migration is already running in another process',
+              };
+            }
+            if (res.skipped) {
+              return {
+                status: 'ok',
+                message: 'v1 translations already migrated',
+              };
+            }
             return {
-              status: 'ok',
-              message: res.skipped
-                ? 'v1 translations already migrated'
-                : 'v1 translations migrated',
+              status: 'changed',
+              message: 'v1 translations migrated',
             };
           } catch (err) {
             if (ctx.command === 'build') {

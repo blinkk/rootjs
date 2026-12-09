@@ -3,7 +3,7 @@
     {
       "bin": "create-root",
       "packageName": "@blinkk/create-root",
-      "version": "4.4.1",
+      "version": "4.7.0",
       "commands": [
         {
           "name": "create-root",
@@ -44,7 +44,7 @@
     {
       "bin": "root",
       "packageName": "@blinkk/root",
-      "version": "4.4.1",
+      "version": "4.7.0",
       "commands": [
         {
           "name": "root build",
@@ -272,6 +272,45 @@
           "subcommands": []
         },
         {
+          "name": "root startup",
+          "aliases": [],
+          "usage": "root startup [path] [options]",
+          "summary": "runs registered startup checks and tasks (dry-run by default; pass --apply to execute pending tasks)",
+          "description": "",
+          "examples": [],
+          "arguments": [
+            {
+              "name": "path",
+              "required": false,
+              "variadic": false,
+              "description": ""
+            }
+          ],
+          "options": [
+            {
+              "flags": "--apply",
+              "description": "execute pending mutating tasks (passive checks remain read-only)"
+            },
+            {
+              "flags": "--strict",
+              "description": "exit non-zero if any check or task reports a warning"
+            },
+            {
+              "flags": "--only <ids>",
+              "description": "comma-separated list of task ids to run"
+            },
+            {
+              "flags": "--force",
+              "description": "bypass local throttle and version caches"
+            },
+            {
+              "flags": "--json",
+              "description": "output results as JSON"
+            }
+          ],
+          "subcommands": []
+        },
+        {
           "name": "root secrets",
           "aliases": [],
           "usage": "root secrets",
@@ -429,7 +468,7 @@
     {
       "bin": "root-cms",
       "packageName": "@blinkk/root-cms",
-      "version": "4.4.1",
+      "version": "4.7.0",
       "commands": [
         {
           "name": "root-cms init-firebase",
@@ -457,6 +496,10 @@
             {
               "flags": "--force",
               "description": "overwrite live Firestore rules even if custom rules lack Root CMS markers"
+            },
+            {
+              "flags": "--skip-permission-check",
+              "description": "release the Storage rules even if the rootCmsServer role lacks firebaseauth.users.update"
             }
           ],
           "subcommands": []
@@ -481,6 +524,10 @@
             {
               "flags": "--force",
               "description": "overwrite live Firestore rules even if custom rules lack Root CMS markers"
+            },
+            {
+              "flags": "--skip-permission-check",
+              "description": "release the Storage rules even if the rootCmsServer role lacks firebaseauth.users.update"
             }
           ],
           "subcommands": []
@@ -1393,7 +1440,7 @@
     {
       "bin": "root-password-protect",
       "packageName": "@blinkk/root-password-protect",
-      "version": "4.4.1",
+      "version": "4.7.0",
       "commands": [
         {
           "name": "root-password-protect generate-hash",

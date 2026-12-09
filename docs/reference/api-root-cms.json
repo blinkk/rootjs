@@ -2,7 +2,7 @@
   "packages": [
     {
       "name": "@blinkk/root-cms",
-      "version": "4.4.1",
+      "version": "4.7.0",
       "entryPoints": [
         {
           "importPath": "@blinkk/root-cms",
@@ -586,7 +586,7 @@
                 {
                   "name": "cache",
                   "signature": "cache?: boolean | ReadCache;",
-                  "doc": "Caches published CMS reads in memory, which saves a Firestore round trip\non most page renders. Pass `true` to use a cache shared by every route\n(reads are cached for 60 seconds), or pass a `ReadCache` to configure it,\ne.g. `{cache: new ReadCache({ttl: 30 * 1000})}`.\n\nPublished content can take up to the cache's ttl to show up (plus any CDN\ncache time, see `cacheControl`). Draft (preview) requests are never\ncached. Ignored outside of production (i.e. unless `NODE_ENV` is\n\"production\"). Caches are cleared when docs are published or unpublished\nin the same process, or manually with `clearReadCaches()`.\n\nDuring `root build`, the shared cache (`true`) is backed by the\nfilesystem (see `FileSystemReadCacheStore`), so reads are shared by the\nbuild's worker threads (`--threads`) and cached for the whole build.",
+                  "doc": "Caches published CMS reads in memory, which saves a Firestore round trip\non most page renders. Pass `true` to use a cache shared by every route\n(reads are cached for 60 seconds), or pass a `ReadCache` to configure it,\ne.g. `{cache: new ReadCache({ttl: 30 * 1000})}`.\n\nPublished content can take up to the cache's ttl to show up (plus any CDN\ncache time, see `cacheControl`). Draft (preview) requests are never\ncached. Ignored outside of production (i.e. unless `NODE_ENV` is\n\"production\"). Caches are cleared when docs are published or unpublished\nin the same process, or manually with `clearReadCaches()`.\n\nDuring `root build` (when `ROOT_BUILD_CACHE_DIR` is set), omitting `cache`\nenables the shared filesystem-backed build cache by default (see\n`FileSystemReadCacheStore`), so reads are shared across worker threads\n(`--threads`) and cached for the whole build. Pass `{cache: false}` to\nopt out per route, or set `ROOT_DISABLE_BUILD_CACHE=1` to disable the\ndefault build cache globally. Passing a custom `ReadCache` instance takes\nprecedence and remains per-worker in-memory unless configured with a shared\n`ReadCacheStore`. At SSR runtime, caching defaults to `false`.",
                   "examples": []
                 },
                 {
@@ -996,13 +996,13 @@
                 {
                   "name": "buildPublishBatchOps",
                   "signature": "buildPublishBatchOps(docs: Array<{\n    collection: string;\n    slug: string;\n    fields?: any;\n}>): Promise<DependencyGraphBatchOp[]>;",
-                  "doc": "Builds the writes that sync the published-mode edges for docs being\npublished, so new references are queryable immediately (without waiting\nfor the next cron tick). Callers weave the returned ops into the same\nbatch as the publish writes. Returns an empty list when the feature is\ndisabled, no tracked docs are affected, or the graph has never been\nbuilt.",
+                  "doc": "Builds the writes that sync the published-mode edges for docs being\npublished, so new references are queryable immediately (without waiting\nfor the next cron tick). Callers weave the returned ops into the same\nbatch as the publish writes and should call `invalidateCache()` after\n`batch.commit()` completes. Returns an empty list when the feature is\ndisabled, no tracked docs are affected, or the graph has never been\nbuilt.",
                   "examples": []
                 },
                 {
                   "name": "buildUnpublishBatchOps",
                   "signature": "buildUnpublishBatchOps(docs: Array<{\n    collection: string;\n    slug: string;\n}>): Promise<DependencyGraphBatchOp[]>;",
-                  "doc": "Builds the writes that remove the published-mode edges for docs being\nunpublished. See `buildPublishBatchOps()`.",
+                  "doc": "Builds the writes that remove the published-mode edges for docs being\nunpublished. Callers should call `invalidateCache()` after\n`batch.commit()` completes. See `buildPublishBatchOps()`.",
                   "examples": []
                 },
                 {
@@ -1018,9 +1018,15 @@
                   "examples": []
                 },
                 {
+                  "name": "invalidateCache",
+                  "signature": "invalidateCache(): void;",
+                  "doc": "Invalidates the in-process `_meta` and graph caches for this project so\nsubsequent `getGraph()` calls re-validate against Firestore immediately.",
+                  "examples": []
+                },
+                {
                   "name": "getGraph",
-                  "signature": "getGraph(mode: DocMode): Promise<DependencyGraph>;",
-                  "doc": "Returns the dependency graph for the given mode, loading it from\nFirestore if necessary. Loaded graphs are cached in-process and\nre-validated against `_meta.lastRun` on every call, so repeated calls\nonly cost a single meta doc read until the graph changes.",
+                  "signature": "getGraph(mode: DocMode, options?: GetGraphOptions): Promise<DependencyGraph>;",
+                  "doc": "Returns the dependency graph for the given mode, loading it from\nFirestore if necessary. Loaded graphs and `_meta` validation checks are\ncached in-process (subject to `metaCacheTtlMs`), and concurrent in-flight\ncalls for the same project and mode coalesce onto a single Firestore\nround-trip.",
                   "examples": []
                 },
                 {
@@ -1031,6 +1037,21 @@
                 }
               ],
               "doc": "Service for building, updating, and reading the persisted dependency graph.",
+              "examples": []
+            },
+            {
+              "name": "DependencyGraphServiceOptions",
+              "kind": "interface",
+              "signature": "interface DependencyGraphServiceOptions",
+              "members": [
+                {
+                  "name": "metaCacheTtlMs",
+                  "signature": "metaCacheTtlMs?: number;",
+                  "doc": "Default TTL (in ms) for caching `_meta` validation reads in `getGraph()`.\nDefaults to `5_000` (5 seconds) in normal server mode, or `86_400_000`\n(24 hours) when `ROOT_BUILD_CACHE_DIR` is set during `root build`. Pass\n`0` to disable `_meta` TTL caching.",
+                  "examples": []
+                }
+              ],
+              "doc": "Options for `DependencyGraphService`.",
               "examples": []
             },
             {
@@ -1240,6 +1261,12 @@
                   "examples": []
                 },
                 {
+                  "name": "getMany",
+                  "signature": "getMany(keys: string[]): Promise<Array<ReadCacheStoreEntry | undefined>>;",
+                  "doc": "Like `get()`, but for multiple keys. Missing keys are claimed one at a\ntime in sorted order, so that two processes that miss overlapping keys\ncan't each claim one and then wait on the other until `lockTimeout`.",
+                  "examples": []
+                },
+                {
                   "name": "set",
                   "signature": "set(key: string, entry: ReadCacheStoreEntry): Promise<void>;",
                   "doc": "Stores the entry for `key`.",
@@ -1258,7 +1285,7 @@
                   "examples": []
                 }
               ],
-              "doc": "A `ReadCacheStore` that writes cached reads to the filesystem, so that they\ncan be shared across processes and worker threads, e.g. the workers of a\n`root build --threads=N` SSG build.\n\nConcurrent misses for the same key are deduped across processes: the\nfirst process to miss claims the key with a lock file and fetches it, and\nthe others wait for the result.\n\n```ts\nconst cache = new ReadCache({\n  store: new FileSystemReadCacheStore({dir: 'dist/.cache/root-cms'}),\n});\n```\n\nDuring `root build`, `createRoute({cache: true})` uses this store\nautomatically (under `dist/.cache/`, which is deleted at the start and end\nof each build).",
+              "doc": "A `ReadCacheStore` that writes cached reads to the filesystem, so that they\ncan be shared across processes and worker threads, e.g. the workers of a\n`root build --threads=N` SSG build.\n\nConcurrent misses for the same key are deduped across processes: the\nfirst process to miss claims the key with a lock file and fetches it, and\nthe others wait for the result.\n\n```ts\nconst cache = new ReadCache({\n  store: new FileSystemReadCacheStore({dir: 'dist/.cache/root-cms'}),\n});\n```\n\nDuring `root build`, `createRoute()` uses this store automatically (under\n`dist/.cache/`, which is deleted at the start and end of each build).",
               "examples": []
             },
             {
@@ -1402,6 +1429,21 @@
               "signature": "function getFirstQueryParam(req: Request, key: string): string | null;",
               "members": [],
               "doc": "Returns the first query param value in a given request.\n\nFor example, for a URL like `/?foo=bar&foo=baz`, calling\n`getFirstQueryParam(req, 'foo')` would return `\"bar\"`.",
+              "examples": []
+            },
+            {
+              "name": "GetGraphOptions",
+              "kind": "interface",
+              "signature": "interface GetGraphOptions",
+              "members": [
+                {
+                  "name": "metaCacheTtlMs",
+                  "signature": "metaCacheTtlMs?: number;",
+                  "doc": "How long (in ms) a cached `_meta` read is reused before re-validating\nagainst Firestore. Overrides the service default; pass `0` to force a\nfresh `_meta` read.",
+                  "examples": []
+                }
+              ],
+              "doc": "Options for `DependencyGraphService.getGraph()`.",
               "examples": []
             },
             {
@@ -1662,6 +1704,14 @@
               "examples": []
             },
             {
+              "name": "isTranslationsMigrationComplete",
+              "kind": "function",
+              "signature": "function isTranslationsMigrationComplete(state?: TranslationsMigrationState | null): boolean;",
+              "members": [],
+              "doc": "Returns true if a migration state is complete for the current version.",
+              "examples": []
+            },
+            {
               "name": "ListActionsOptions",
               "kind": "interface",
               "signature": "interface ListActionsOptions",
@@ -1696,6 +1746,21 @@
               "doc": "Lists docs from a Root.js CMS collection.",
               "examples": [],
               "deprecated": "Use RootCMSClient.listDocs() instead."
+            },
+            {
+              "name": "ListDocSlugsOptions",
+              "kind": "interface",
+              "signature": "interface ListDocSlugsOptions",
+              "members": [
+                {
+                  "name": "mode",
+                  "signature": "mode: DocMode;",
+                  "doc": "Mode, either \"draft\" or \"published\".",
+                  "examples": []
+                }
+              ],
+              "doc": "Options for `RootCMSClient.listDocSlugs()`.",
+              "examples": []
             },
             {
               "name": "ListDocsOptions",
@@ -2394,6 +2459,12 @@
                   "examples": []
                 },
                 {
+                  "name": "getMany",
+                  "signature": "getMany?(keys: string[]): Promise<Array<ReadCacheStoreEntry | undefined>>;",
+                  "doc": "Returns the entries for `keys`, in order. Optional, for stores that\ncoordinate concurrent misses (e.g. with locks) and need to see the keys\nof a read together. Defaults to calling `get()` for each key.",
+                  "examples": []
+                },
+                {
                   "name": "set",
                   "signature": "set(key: string, entry: ReadCacheStoreEntry): Promise<void>;",
                   "doc": "Stores the entry for `key`.",
@@ -2955,6 +3026,12 @@
                   "examples": []
                 },
                 {
+                  "name": "listDocSlugs",
+                  "signature": "listDocSlugs(collectionId: string, options: ListDocSlugsOptions): Promise<string[]>;",
+                  "doc": "Lists doc slugs in a Root.js CMS collection using an empty Firestore field\nmask projection (`.select()`) so only document IDs are transferred without\nfetching or unmarshaling doc field payloads.",
+                  "examples": []
+                },
+                {
                   "name": "getDocsCount",
                   "signature": "getDocsCount(collectionId: string, options: GetCountOptions): Promise<number>;",
                   "doc": "Returns the number of docs in a Root.js CMS collection.",
@@ -2975,7 +3052,7 @@
                 {
                   "name": "publishScheduledDocs",
                   "signature": "publishScheduledDocs(): Promise<any[]>;",
-                  "doc": "Publishes scheduled docs.",
+                  "doc": "Publishes scheduled docs using each doc's current draft.",
                   "examples": []
                 },
                 {
@@ -3266,7 +3343,7 @@
                 {
                   "name": "cache",
                   "signature": "cache?: ReadCache;",
-                  "doc": "Caches published reads in memory (see `ReadCache`). Covers `getDoc()`,\n`listDocs()` (unless a `query` fn is used), `loadTranslations()` and\nbatch requests. Draft reads are never cached, but `loadTranslations()`\nhas no mode, so don't use a cached client to serve previews.",
+                  "doc": "Caches published reads in memory (see `ReadCache`). Covers `getDoc()`,\n`listDocs()` (unless a `query` fn is used), `loadTranslations()` and\nbatch requests. Draft reads are never cached, but `loadTranslations()`\nhas no mode, so don't use a cached client to serve previews.\n\nWhen using `createRoute()`, omitting `cache` uses the shared cross-worker\nbuild cache during `root build` (unless `{cache: false}` or\n`ROOT_DISABLE_BUILD_CACHE=1` is set), whereas passing a custom `ReadCache`\ninstance remains per-worker in-memory unless configured with a shared\n`ReadCacheStore`.",
                   "examples": []
                 }
               ],
@@ -4201,7 +4278,7 @@
                 },
                 {
                   "name": "addPublishTranslationsOps",
-                  "signature": "addPublishTranslationsOps(localeDocs: TranslationsLocaleDocWithRef[], batch: WriteBatch, options?: {\n    publishedBy?: string;\n    publishedAt?: Timestamp;\n}): number;",
+                  "signature": "addPublishTranslationsOps(localeDocs: TranslationsLocaleDocWithRef[], batch: AdminBatchTarget, options?: {\n    publishedBy?: string;\n    publishedAt?: Timestamp;\n}): number;",
                   "doc": "Adds the write ops for publishing a set of draft translations locale docs\nto a batch. For each locale doc, the draft doc's `sys` is updated with\n`publishedAt/By` and a copy is saved to the published collection. Returns\nthe number of ops added to the batch (2 per locale doc).\n\nPass `publishedAt` to stamp every locale doc with the same timestamp (e.g.\nso a release rollback snapshot can record the exact value).",
                   "examples": []
                 },
@@ -5618,6 +5695,12 @@
                   "examples": []
                 },
                 {
+                  "name": "getMany",
+                  "signature": "getMany(keys: string[]): Promise<Array<ReadCacheStoreEntry | undefined>>;",
+                  "doc": "Like `get()`, but for multiple keys. Missing keys are claimed one at a\ntime in sorted order, so that two processes that miss overlapping keys\ncan't each claim one and then wait on the other until `lockTimeout`.",
+                  "examples": []
+                },
+                {
                   "name": "set",
                   "signature": "set(key: string, entry: ReadCacheStoreEntry): Promise<void>;",
                   "doc": "Stores the entry for `key`.",
@@ -5636,7 +5719,7 @@
                   "examples": []
                 }
               ],
-              "doc": "A `ReadCacheStore` that writes cached reads to the filesystem, so that they\ncan be shared across processes and worker threads, e.g. the workers of a\n`root build --threads=N` SSG build.\n\nConcurrent misses for the same key are deduped across processes: the\nfirst process to miss claims the key with a lock file and fetches it, and\nthe others wait for the result.\n\n```ts\nconst cache = new ReadCache({\n  store: new FileSystemReadCacheStore({dir: 'dist/.cache/root-cms'}),\n});\n```\n\nDuring `root build`, `createRoute({cache: true})` uses this store\nautomatically (under `dist/.cache/`, which is deleted at the start and end\nof each build).",
+              "doc": "A `ReadCacheStore` that writes cached reads to the filesystem, so that they\ncan be shared across processes and worker threads, e.g. the workers of a\n`root build --threads=N` SSG build.\n\nConcurrent misses for the same key are deduped across processes: the\nfirst process to miss claims the key with a lock file and fetches it, and\nthe others wait for the result.\n\n```ts\nconst cache = new ReadCache({\n  store: new FileSystemReadCacheStore({dir: 'dist/.cache/root-cms'}),\n});\n```\n\nDuring `root build`, `createRoute()` uses this store automatically (under\n`dist/.cache/`, which is deleted at the start and end of each build).",
               "examples": []
             },
             {
@@ -5851,6 +5934,21 @@
                 }
               ],
               "doc": "",
+              "examples": []
+            },
+            {
+              "name": "ListDocSlugsOptions",
+              "kind": "interface",
+              "signature": "interface ListDocSlugsOptions",
+              "members": [
+                {
+                  "name": "mode",
+                  "signature": "mode: DocMode;",
+                  "doc": "Mode, either \"draft\" or \"published\".",
+                  "examples": []
+                }
+              ],
+              "doc": "Options for `RootCMSClient.listDocSlugs()`.",
               "examples": []
             },
             {
@@ -6186,6 +6284,12 @@
                   "examples": []
                 },
                 {
+                  "name": "getMany",
+                  "signature": "getMany?(keys: string[]): Promise<Array<ReadCacheStoreEntry | undefined>>;",
+                  "doc": "Returns the entries for `keys`, in order. Optional, for stores that\ncoordinate concurrent misses (e.g. with locks) and need to see the keys\nof a read together. Defaults to calling `get()` for each key.",
+                  "examples": []
+                },
+                {
                   "name": "set",
                   "signature": "set(key: string, entry: ReadCacheStoreEntry): Promise<void>;",
                   "doc": "Stores the entry for `key`.",
@@ -6485,6 +6589,12 @@
                   "examples": []
                 },
                 {
+                  "name": "listDocSlugs",
+                  "signature": "listDocSlugs(collectionId: string, options: ListDocSlugsOptions): Promise<string[]>;",
+                  "doc": "Lists doc slugs in a Root.js CMS collection using an empty Firestore field\nmask projection (`.select()`) so only document IDs are transferred without\nfetching or unmarshaling doc field payloads.",
+                  "examples": []
+                },
+                {
                   "name": "getDocsCount",
                   "signature": "getDocsCount(collectionId: string, options: GetCountOptions): Promise<number>;",
                   "doc": "Returns the number of docs in a Root.js CMS collection.",
@@ -6505,7 +6615,7 @@
                 {
                   "name": "publishScheduledDocs",
                   "signature": "publishScheduledDocs(): Promise<any[]>;",
-                  "doc": "Publishes scheduled docs.",
+                  "doc": "Publishes scheduled docs using each doc's current draft.",
                   "examples": []
                 },
                 {
@@ -6796,7 +6906,7 @@
                 {
                   "name": "cache",
                   "signature": "cache?: ReadCache;",
-                  "doc": "Caches published reads in memory (see `ReadCache`). Covers `getDoc()`,\n`listDocs()` (unless a `query` fn is used), `loadTranslations()` and\nbatch requests. Draft reads are never cached, but `loadTranslations()`\nhas no mode, so don't use a cached client to serve previews.",
+                  "doc": "Caches published reads in memory (see `ReadCache`). Covers `getDoc()`,\n`listDocs()` (unless a `query` fn is used), `loadTranslations()` and\nbatch requests. Draft reads are never cached, but `loadTranslations()`\nhas no mode, so don't use a cached client to serve previews.\n\nWhen using `createRoute()`, omitting `cache` uses the shared cross-worker\nbuild cache during `root build` (unless `{cache: false}` or\n`ROOT_DISABLE_BUILD_CACHE=1` is set), whereas passing a custom `ReadCache`\ninstance remains per-worker in-memory unless configured with a shared\n`ReadCacheStore`.",
                   "examples": []
                 }
               ],

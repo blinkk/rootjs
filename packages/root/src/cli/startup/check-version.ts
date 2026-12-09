@@ -31,7 +31,7 @@ export const checkVersionTask: StartupTask = {
   },
   async run(ctx) {
     const current = ctx.version;
-    const latest = await fetchLatestVersion();
+    const latest = await fetchLatestVersion(ctx.signal);
     if (!latest) {
       return {
         status: 'skipped',
@@ -69,12 +69,17 @@ function isEnvEnabled(name: string): boolean {
   return value !== '' && value !== '0' && value !== 'false';
 }
 
-async function fetchLatestVersion(): Promise<string | null> {
+async function fetchLatestVersion(
+  externalSignal?: AbortSignal
+): Promise<string | null> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REGISTRY_TIMEOUT_MS);
   try {
     const url = `https://registry.npmjs.org/${PACKAGE_NAME}/latest`;
-    const res = await fetch(url, {signal: controller.signal});
+    const signal = externalSignal
+      ? AbortSignal.any([controller.signal, externalSignal])
+      : controller.signal;
+    const res = await fetch(url, {signal});
     if (!res.ok) {
       return null;
     }

@@ -250,7 +250,7 @@ async function secretsSync() {
 async function secretsPull() {
   const rootDir = process.cwd();
   const result = await syncSecrets({rootDir, apply: true, force: true});
-  printSyncSummary(result, {pull: true});
+  printSyncSummary(result);
   failOnSyncErrors(result);
 }
 
@@ -303,21 +303,7 @@ function formatStatus(key: KeyStatus): string {
   }
 }
 
-function printSyncSummary(
-  result: SyncResult,
-  opts: {dev?: boolean; pull?: boolean} = {}
-) {
-  const notable =
-    result.changed.length > 0 ||
-    result.removed.length > 0 ||
-    result.conflicts.length > 0 ||
-    result.overwritten.length > 0 ||
-    result.errors.length > 0;
-  // During `root dev`, stay quiet unless something noteworthy happened.
-  if (opts.dev && !notable) {
-    return;
-  }
-
+function printSyncSummary(result: SyncResult) {
   const parts: string[] = [];
   if (result.changed.length) {
     parts.push(green(`${result.changed.length} updated`));

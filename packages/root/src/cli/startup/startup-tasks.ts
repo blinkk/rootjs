@@ -109,10 +109,14 @@ export function collectStartupTasks(
   const seen = new Set<string>();
   const deduped: StartupTask[] = [];
   for (const task of raw) {
-    if (!seen.has(task.id)) {
-      seen.add(task.id);
-      deduped.push(task);
+    if (seen.has(task.id)) {
+      console.warn(
+        `[root] duplicate startup task id "${task.id}"; ignoring subsequent registration.`
+      );
+      continue;
     }
+    seen.add(task.id);
+    deduped.push(task);
   }
   return deduped;
 }
@@ -127,8 +131,9 @@ export function resolveStartupMode(
   if (command === 'startup') {
     return 'blocking';
   }
-  if (task.modes && command in task.modes) {
-    return task.modes[command]!;
+  const configured = task.modes?.[command];
+  if (configured !== undefined) {
+    return configured;
   }
   if (task.kind === 'check') {
     return command === 'dev' ? 'background' : 'off';
@@ -199,7 +204,8 @@ export async function runStartupTasks(
     if (mode === 'off') {
       continue;
     }
-    if (isSkippedByEnv(task.id, mode)) {
+    // Explicit `root startup` invocations ignore `ROOT_SKIP_STARTUP`.
+    if (command !== 'startup' && isSkippedByEnv(task.id, mode)) {
       continue;
     }
     if (mode === 'background') {
@@ -320,9 +326,15 @@ async function executeTask(
   let didThrow = false;
 
   try {
+    const controller =
+      task.timeoutMs && task.timeoutMs > 0 ? new AbortController() : undefined;
+    const taskCtx: StartupTaskContext = controller
+      ? {...ctx, signal: controller.signal}
+      : ctx;
     const raw = await runWithOptionalTimeout(
-      () => task.run(ctx),
-      task.timeoutMs
+      () => task.run(taskCtx),
+      task.timeoutMs,
+      controller
     );
     result = raw ?? {status: 'ok'};
   } catch (err) {
@@ -341,8 +353,14 @@ async function executeTask(
     }
   }
 
-  // Persist throttle/version cache entry when applicable.
-  if (task.cache && !ctx.dryRun && !result.skipCache) {
+  // Persist throttle/version cache entry when applicable. Passive checks
+  // (`kind: 'check'`) are read-only by contract, so a passing dry-run still
+  // stamps their cache.
+  if (
+    task.cache &&
+    (!ctx.dryRun || task.kind === 'check') &&
+    !result.skipCache
+  ) {
     const patch: Partial<StartupCacheEntry> = {};
     if (task.cache.ttlMs) {
       // Record the attempt regardless of outcome so a failing throttled task
@@ -452,7 +470,8 @@ function isSkippedByEnv(taskId: string, mode: StartupMode): boolean {
 
 async function runWithOptionalTimeout<T>(
   fn: () => Promise<T>,
-  timeoutMs?: number
+  timeoutMs?: number,
+  controller?: AbortController
 ): Promise<T> {
   if (!timeoutMs || timeoutMs <= 0) {
     return fn();
@@ -462,10 +481,11 @@ async function runWithOptionalTimeout<T>(
     return await Promise.race([
       fn(),
       new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(
-          () => reject(new Error(`timed out after ${timeoutMs}ms`)),
-          timeoutMs
-        );
+        timer = setTimeout(() => {
+          const err = new Error(`timed out after ${timeoutMs}ms`);
+          controller?.abort(err);
+          reject(err);
+        }, timeoutMs);
         timer.unref();
       }),
     ]);

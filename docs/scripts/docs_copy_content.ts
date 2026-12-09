@@ -1394,7 +1394,7 @@ export default defineConfig({
 
 const PLUGINS: DocCopy = {
   slug: 'plugins',
-  note: 'Links to the new Pods page.',
+  note: 'Adds a Startup tasks section covering Plugin.startupTasks, root startup, and ROOT_SKIP_STARTUP.',
   fields: {
     meta: {
       title: 'Plugins – Root.js',
@@ -1406,10 +1406,10 @@ const PLUGINS: DocCopy = {
       title: 'Plugins',
       body: richtext(
         p(
-          `Plugins hook into the Root.js server and build. They're added to the ${c('plugins')} list in ${c('root.config.ts')}. The CMS itself is a plugin (${c('cmsPlugin()')}), and you can write your own. For every hook, see ${c('Plugin')} in the ${a('/docs/api/root/#blinkk-root-plugin', 'API reference')}.`
+          `Plugins hook into the Root.js server and build pipeline via the ${c('plugins')} array in ${c('root.config.ts')}. The CMS itself is a plugin (${c('cmsPlugin()')}), and you can write your own. For the full list of hooks, see ${c('Plugin')} in the ${a('/docs/api/root/#blinkk-root-plugin', 'API reference')}.`
         ),
         p(
-          `A plugin can also add pages, custom elements and CMS collections to a site by bundling them as a ${a('/docs/plugins/pods/', 'pod')}.`
+          `A plugin can also add pages, custom elements, and CMS collections to a site by bundling them as a ${a('/docs/plugins/pods/', 'pod')}.`
         )
       ),
       sections: [
@@ -1458,6 +1458,69 @@ export function blogRedirectPlugin(): Plugin {
     },
   };
 }`
+            ),
+          ]
+        ),
+        section(
+          'startup-tasks',
+          'Startup tasks',
+          [
+            p(
+              `Plugins can register version checks, environment checks and idempotent migrations on ${c('startupTasks')}. Each entry is a ${a('/docs/api/root/#blinkk-root-startuptask', c('StartupTask'))} with a stable namespaced ${c('id')}, a ${c('kind')} (${c("'check'")} for strictly read-only inspections or ${c("'task'")} for mutating migrations and syncs), and per-command execution ${c('modes')}: ${c("'off'")}, ${c("'background'")} (fire-and-forget), ${c("'blocking'")} (awaited, degrades failures and timeouts to a warning), or ${c("'required'")} (awaited, aborts the command on error).`
+            ),
+            p(
+              `Read-only checks default to ${c("'background'")} in ${c('root dev')} and ${c("'off'")} in ${c('build')}, ${c('preview')} and ${c('start')}; mutating tasks default to ${c("'off'")} everywhere until you opt them in. Tasks run in the ${c("'startup'")} phase right after ${c('root.config.ts')} loads, or in ${c("'preRender'")} once server modules and compiled schemas are available.`
+            ),
+          ],
+          [
+            code(
+              'ts',
+              `
+// @/plugins/schema-check.ts
+
+import type {Plugin} from '@blinkk/root';
+
+export function schemaCheckPlugin(): Plugin {
+  return {
+    name: 'schema-check',
+    startupTasks: [
+      {
+        id: 'acme:api-compat',
+        description: 'verify external API schema version',
+        kind: 'check',
+        phase: 'startup',
+        modes: {dev: 'background', build: 'required'},
+        timeoutMs: 5000,
+        cache: {
+          scope: 'project',
+          versionKey: () => 'v2',
+        },
+        run: async (ctx) => {
+          const res = await fetch('https://api.example.com/version', {
+            signal: ctx.signal,
+          });
+          const data = (await res.json()) as {version: string};
+          if (data.version !== 'v2') {
+            return {
+              status: 'warn',
+              message: \`expected API v2, got \${data.version}\`,
+              fixCommand: 'pnpm exec acme-migrate',
+            };
+          }
+          return {status: 'ok', message: 'API schema is up to date'};
+        },
+      },
+    ],
+  };
+}`
+            ),
+            copy(
+              p(
+                `Run ${c('pnpm exec root startup')} to inspect all registered checks and tasks on demand in passive dry-run mode, or pass ${c('--apply')} to execute pending mutating tasks (${c("kind: 'check'")} entries always stay read-only and print their ${c('fixCommand')}). Pass ${c('--strict')} in CI to fail on warnings as well as errors; see ${a('/docs/cli/#root-startup', c('root startup'))} in the CLI reference for every flag.`
+              ),
+              p(
+                `Set ${c('ROOT_SKIP_STARTUP=1')} (or a comma-separated list of task ids) to skip non-required tasks during ${c('dev')}, ${c('build')}, ${c('preview')} and ${c('start')}. Explicit ${c('root startup')} runs ignore ${c('ROOT_SKIP_STARTUP')}.`
+              )
             ),
           ]
         ),

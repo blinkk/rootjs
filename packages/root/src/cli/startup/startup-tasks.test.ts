@@ -132,6 +132,15 @@ test('default modes keep checks background on dev and off on build/start/preview
   assert.equal(resolveStartupMode(activeTask, 'preview'), 'off');
   assert.equal(resolveStartupMode(activeTask, 'start'), 'off');
   assert.equal(resolveStartupMode(activeTask, 'startup'), 'blocking');
+
+  // Explicit `undefined` in `modes` falls back to the kind default.
+  const undefinedModeCheck: StartupTask = {
+    id: 'test:undef-check',
+    kind: 'check',
+    modes: {dev: undefined},
+    run: async () => ({status: 'ok'}),
+  };
+  assert.equal(resolveStartupMode(undefinedModeCheck, 'dev'), 'background');
 });
 
 test('background tasks do not block startup, blocking degrades errors/timeouts to warn, required throws', async () => {
@@ -149,12 +158,16 @@ test('background tasks do not block startup, blocking degrades errors/timeouts t
       return {status: 'ok'};
     },
   };
+  let abortedOnTimeout = false;
   const timeoutBlockingTask: StartupTask = {
     id: 'test:timeout-blocking',
     kind: 'task',
     modes: {dev: 'blocking'},
     timeoutMs: 15,
-    run: async () => {
+    run: async (ctx) => {
+      ctx.signal?.addEventListener('abort', () => {
+        abortedOnTimeout = true;
+      });
       await new Promise((r) => setTimeout(r, 200));
       return {status: 'ok'};
     },
@@ -166,9 +179,10 @@ test('background tasks do not block startup, blocking degrades errors/timeouts t
     rootDir: '/tmp/project',
     tasks: [slowBgTask, timeoutBlockingTask],
   });
-  // Returned before the background task finished, while blocking task timed out
-  // and degraded to a warning without throwing.
+  // Returned before the background task finished, while blocking task timed out,
+  // aborted its signal, and degraded to a warning without throwing.
   assert.isFalse(bgFinished);
+  assert.isTrue(abortedOnTimeout);
   assert.equal(devOutcome.reports.length, 1);
   assert.equal(devOutcome.reports[0].result.status, 'warn');
   assert.include(devOutcome.reports[0].result.message || '', 'timed out');
@@ -270,6 +284,25 @@ test('versionKey project cache skips only after ok/changed and invalidates when 
     tasks: [task],
   });
   assert.equal(runSpy.mock.calls.length, 3);
+
+  // A passing dry-run for a read-only `check` also stamps its cache.
+  version = 'v4';
+  await runStartupTasks({
+    command: 'startup',
+    phase: 'startup',
+    rootDir: '/tmp/project',
+    dryRun: true,
+    tasks: [task],
+  });
+  assert.equal(runSpy.mock.calls.length, 4);
+  const afterDryRun = await runStartupTasks({
+    command: 'dev',
+    phase: 'startup',
+    rootDir: '/tmp/project',
+    tasks: [task],
+  });
+  assert.equal(runSpy.mock.calls.length, 4);
+  assert.isTrue(afterDryRun.reports[0].cached);
 });
 
 test('ROOT_SKIP_STARTUP skips non-required tasks by flag or id, and collects plugin tasks by phase', async () => {
@@ -345,6 +378,8 @@ test('startup CLI exits 0 on warn by default, exits 1 with --strict, and emits v
       logs.push(args.join(' '));
     });
 
+    // Explicit `root startup` ignores `ROOT_SKIP_STARTUP=1`.
+    vi.stubEnv('ROOT_SKIP_STARTUP', '1');
     process.exitCode = 0;
     await startup('/tmp/project', {
       only: 'root:check-version',

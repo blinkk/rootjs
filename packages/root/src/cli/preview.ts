@@ -62,6 +62,14 @@ export async function preview(
     version: options?.version,
     quiet: options?.quiet,
   });
+  await runStartupTasks({
+    command: 'preview',
+    phase: 'preRender',
+    rootDir,
+    rootConfig,
+    version: options?.version,
+    quiet: options?.quiet,
+  });
   const port = parseInt(process.env.PORT || '4007');
   const host = options?.host || 'localhost';
   console.log();

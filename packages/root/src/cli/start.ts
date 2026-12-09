@@ -57,6 +57,14 @@ export async function start(rootProjectDir?: string, options?: StartOptions) {
     version: options?.version,
     quiet: options?.quiet,
   });
+  await runStartupTasks({
+    command: 'start',
+    phase: 'preRender',
+    rootDir,
+    rootConfig,
+    version: options?.version,
+    quiet: options?.quiet,
+  });
   const port = parseInt(process.env.PORT || '4007');
   const host = options?.host || 'localhost';
   console.log();

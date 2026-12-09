@@ -10,7 +10,8 @@ export type StartupCommand = 'dev' | 'build' | 'preview' | 'start' | 'startup';
  * - `'startup'`: After `root.config.ts` is loaded; before Vite builds in
  *   `build`, and before listening in server commands.
  * - `'preRender'`: Once server modules/schemas are available (after Vite init
- *   in `dev`; after the SSR bundle and before SSG in `build`).
+ *   in `dev`, after the SSR bundle and before SSG in `build`, and after the
+ *   bundled server is configured in `start`/`preview`).
  */
 export type StartupPhase = 'preConfig' | 'startup' | 'preRender';
 
@@ -44,6 +45,11 @@ export interface StartupTaskContext {
    * pending work as `'warn'` without mutating state.
    */
   dryRun: boolean;
+  /**
+   * Abort signal provided when `timeoutMs` is configured on the task. Aborted
+   * if the task exceeds its deadline so in-flight work can stop cleanly.
+   */
+  signal?: AbortSignal;
 }
 
 /** Status returned by a startup task run. */
@@ -106,7 +112,12 @@ export interface StartupTask {
    * explicitly opt in.
    */
   modes?: Partial<Record<Exclude<StartupCommand, 'startup'>, StartupMode>>;
-  /** Optional timeout (in milliseconds) for `blocking` and `background` runs. */
+  /**
+   * Optional timeout (in milliseconds) for the task's `run()` call across all
+   * modes. When exceeded, `ctx.signal` is aborted; in `blocking` mode the
+   * timeout degrades to a warning, while in `required` mode it fails the
+   * command.
+   */
   timeoutMs?: number;
   /** Optional local cache/throttle config so verified tasks skip I/O on subsequent boots. */
   cache?: StartupTaskCacheConfig;
