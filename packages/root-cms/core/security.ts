@@ -1,5 +1,3 @@
-import {promises as fs} from 'node:fs';
-import path from 'node:path';
 import {applicationDefault, getApps, initializeApp} from 'firebase-admin/app';
 import {Firestore} from 'firebase-admin/firestore';
 import {
@@ -16,12 +14,14 @@ import {
   ROOT_CMS_ROLES_CLAIM,
   ROOT_CMS_RULES_END,
   ROOT_CMS_RULES_START,
+  SECURITY_RULES_STARTUP_TASK_ID,
   STORAGE_RULES,
   STORAGE_RULES_MANAGED_BLOCK,
   STORAGE_RULES_VERSION,
   SecurityRulesVersionDoc,
   getFirestoreConsoleRulesUrl,
   getFirestoreRulesReleaseId,
+  getSecurityRulesVersionKey,
   getStorageRules,
   hasRootCmsRulesMarkers,
   mergeFirestoreRules,
@@ -446,54 +446,10 @@ export async function getSecurityRulesStatus(options: {
   return result;
 }
 
-function getSecurityRulesCachePath(rootDir: string): string {
-  return path.join(
-    rootDir,
-    'node_modules',
-    '.cache',
-    'root-cms',
-    'security-rules.json'
-  );
-}
-
-function getLocalCacheKey(
-  gcpProjectId: string,
-  databaseId: string,
-  rootProjectId: string
-): string {
-  return `${gcpProjectId}/${normalizeFirestoreDatabaseId(databaseId)}/${rootProjectId}`;
-}
-
 /**
- * Reads the locally cached Firestore security rules version for a project
- * from `node_modules/.cache/root-cms/security-rules.json`, or returns `null`
- * if not cached.
- */
-export async function readCachedSecurityRulesVersion(
-  rootDir: string,
-  gcpProjectId: string,
-  rootProjectId: string,
-  databaseId?: string
-): Promise<number | null> {
-  try {
-    const raw = await fs.readFile(getSecurityRulesCachePath(rootDir), 'utf8');
-    const data = JSON.parse(raw) as Record<string, {firestore?: number}>;
-    const key = getLocalCacheKey(
-      gcpProjectId,
-      databaseId || '(default)',
-      rootProjectId
-    );
-    const version = data?.[key]?.firestore;
-    return typeof version === 'number' ? version : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Persists the verified Firestore security rules version to
- * `node_modules/.cache/root-cms/security-rules.json` so subsequent dev server
- * startups can skip Firestore and Firebase Rules API checks until
+ * Persists the verified Firestore security rules version in Root's project
+ * startup cache (`node_modules/.cache/root/startup-tasks.json`) so subsequent
+ * dev server startups skip Firestore and Firebase Rules API checks until
  * `FIRESTORE_RULES_VERSION` increases.
  */
 export async function writeCachedSecurityRulesVersion(
@@ -503,27 +459,13 @@ export async function writeCachedSecurityRulesVersion(
   firestoreVersion: number,
   databaseId?: string
 ): Promise<void> {
-  const filePath = getSecurityRulesCachePath(rootDir);
-  let data: Record<string, {firestore?: number}> = {};
-  try {
-    const raw = await fs.readFile(filePath, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object') {
-      data = parsed;
-    }
-  } catch {
-    // Cache file doesn't exist yet or is invalid; start fresh.
-  }
-  const key = getLocalCacheKey(
-    gcpProjectId,
-    databaseId || '(default)',
-    rootProjectId
-  );
-  data[key] = {firestore: firestoreVersion};
-  try {
-    await fs.mkdir(path.dirname(filePath), {recursive: true});
-    await fs.writeFile(filePath, JSON.stringify(data, null, 2) + '\n', 'utf8');
-  } catch {
-    // Non-fatal if cache directory isn't writable.
-  }
+  const {writeStartupProjectCache} = await import('@blinkk/root/node');
+  await writeStartupProjectCache(rootDir, SECURITY_RULES_STARTUP_TASK_ID, {
+    versionKey: getSecurityRulesVersionKey(
+      gcpProjectId,
+      rootProjectId,
+      firestoreVersion,
+      databaseId
+    ),
+  });
 }

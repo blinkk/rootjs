@@ -1,19 +1,26 @@
-import {dim, green, yellow} from 'kleur/colors';
-
-import type {StartupTask} from './startup-tasks.js';
+import type {StartupTask} from '../../core/startup.js';
 
 const PACKAGE_NAME = '@blinkk/root';
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const REGISTRY_TIMEOUT_MS = 3000;
 
 /**
- * Startup task that checks whether a newer version of `@blinkk/root` has been
- * published to npm and, if so, prints an update notice. Throttled to run at
- * most once per day.
+ * Startup check that queries npm for a newer stable release of `@blinkk/root`
+ * and reports an update notice when one is available. Throttled to run at most
+ * once per day in the user-scoped cache.
  */
 export const checkVersionTask: StartupTask = {
-  name: 'check-version',
-  throttle: ONE_DAY_MS,
+  id: 'root:check-version',
+  description: `check for newer versions of ${PACKAGE_NAME}`,
+  kind: 'check',
+  phase: 'preConfig',
+  modes: {
+    dev: 'background',
+  },
+  cache: {
+    scope: 'user',
+    ttlMs: ONE_DAY_MS,
+  },
   // Skip the check when disabled via env var, when the version is unknown, or
   // for pre-release (alpha/beta/rc) builds that are intentionally ahead of the
   // latest stable release.
@@ -25,9 +32,22 @@ export const checkVersionTask: StartupTask = {
   async run(ctx) {
     const current = ctx.version;
     const latest = await fetchLatestVersion();
-    if (current && latest && isNewerVersion(current, latest)) {
-      printUpdateNotice(current, latest);
+    if (!latest) {
+      return {
+        status: 'skipped',
+        message: 'could not reach npm registry',
+      };
     }
+    if (current && isNewerVersion(current, latest)) {
+      return {
+        status: 'warn',
+        message: `Update available for ${PACKAGE_NAME}: ${current} → ${latest}`,
+      };
+    }
+    return {
+      status: 'ok',
+      message: `${PACKAGE_NAME} is up to date (${current})`,
+    };
   },
 };
 
@@ -102,12 +122,4 @@ function parseVersion(version: string): [number, number, number] {
     return isNaN(num) ? 0 : num;
   };
   return [toInt(parts[0]), toInt(parts[1]), toInt(parts[2])];
-}
-
-function printUpdateNotice(current: string, latest: string) {
-  const bar = dim('┃');
-  const label = yellow(`Update available for ${PACKAGE_NAME}:`);
-  console.log();
-  console.log(`${bar} ${label} ${dim(current)} → ${green(latest)}`);
-  console.log();
 }

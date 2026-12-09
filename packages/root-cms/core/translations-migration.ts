@@ -136,8 +136,16 @@ export async function getTranslationsMigrationState(
 }
 
 /** Returns true if a migration state is complete for the current version. */
+export function isTranslationsMigrationComplete(
+  state?: TranslationsMigrationState | null
+): boolean {
+  return Boolean(
+    state?.status === 'complete' && state.version >= MIGRATION_VERSION
+  );
+}
+
 function isMigrationComplete(state?: TranslationsMigrationState) {
-  return state?.status === 'complete' && state.version >= MIGRATION_VERSION;
+  return isTranslationsMigrationComplete(state);
 }
 
 /**

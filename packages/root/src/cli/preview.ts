@@ -26,11 +26,15 @@ import {
 } from '../render/asset-map/build-asset-map.js';
 import {fileExists, loadJson} from '../utils/fsutils.js';
 import {getSessionCookieSecret} from '../utils/rand.js';
+import {runStartupTasks} from './startup/startup-tasks.js';
 
 type RenderModule = typeof import('../render/render.js');
 
 export interface PreviewOptions {
   host?: string;
+  version?: string;
+  /** Global `-q, --quiet` flag. */
+  quiet?: boolean;
 }
 
 export async function preview(
@@ -41,7 +45,23 @@ export async function preview(
   // preview command.
   process.env.NODE_ENV = 'development';
   const rootDir = path.resolve(rootProjectDir || process.cwd());
+  await runStartupTasks({
+    command: 'preview',
+    phase: 'preConfig',
+    rootDir,
+    version: options?.version,
+    quiet: options?.quiet,
+  });
   const server = await createPreviewServer({rootDir});
+  const rootConfig: RootConfig = server.get('rootConfig');
+  await runStartupTasks({
+    command: 'preview',
+    phase: 'startup',
+    rootDir,
+    rootConfig,
+    version: options?.version,
+    quiet: options?.quiet,
+  });
   const port = parseInt(process.env.PORT || '4007');
   const host = options?.host || 'localhost';
   console.log();
@@ -60,6 +80,7 @@ export async function createPreviewServer(options: {
   const distDir = path.join(rootDir, 'dist');
 
   const server: Server = express();
+  server.set('rootConfig', rootConfig);
   server.disable('x-powered-by');
   server.use(compressionMiddleware());
 

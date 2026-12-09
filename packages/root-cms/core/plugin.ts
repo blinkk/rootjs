@@ -12,6 +12,7 @@ import {
   Response,
   RootConfig,
   Server,
+  StartupTask,
 } from '@blinkk/root';
 import bodyParser from 'body-parser';
 import {
@@ -25,6 +26,11 @@ import {Firestore, getFirestore} from 'firebase-admin/firestore';
 import * as jsonwebtoken from 'jsonwebtoken';
 import sirv from 'sirv';
 import {MAX_CSV_IMPORT_BYTES} from '../shared/csv.js';
+import {
+  FIRESTORE_RULES_VERSION,
+  SECURITY_RULES_STARTUP_TASK_ID,
+  getSecurityRulesVersionKey,
+} from '../shared/security-rules.js';
 import {SSEEvent, SSESchemaChangedEvent} from '../shared/sse.js';
 import {type AiExtensions} from './ai-extensions.js';
 import {type AiConfig} from './ai.js';
@@ -1391,8 +1397,8 @@ export function cmsPlugin(options: CMSPluginOptions): CMSPlugin {
     hooks: {
       /**
        * Captures `rootConfig` so the `writeBundle` vite plugin hook can emit
-       * `dist/collections/*.schema.json` and run any build-time migrations
-       * once `dist/server/cms-project.js` is bundled.
+       * `dist/collections/*.schema.json` once `dist/server/cms-project.js` is
+       * bundled.
        */
       preBuild: async (rootConfig: RootConfig) => {
         buildRootConfig = rootConfig;
@@ -1456,30 +1462,187 @@ export function cmsPlugin(options: CMSPluginOptions): CMSPlugin {
             rootConfig,
             path.join(outDir, projectChunk.fileName)
           );
+        },
+      },
+    ],
 
-          // When the v2 translations manager is enabled, migrate v1
-          // translations before SSG renders pages (SSG reads translations at
-          // build time). A failure fails the build. Projects that haven't been
-          // connected to Firebase yet (e.g. a new project from the starter
-          // template) have nothing to migrate, so they're skipped.
+    startupTasks: [
+      {
+        id: SECURITY_RULES_STARTUP_TASK_ID,
+        description: 'verify Firestore security rules are up to date',
+        kind: 'check',
+        phase: 'startup',
+        modes: {
+          dev: 'background',
+        },
+        cache: {
+          scope: 'project',
+          versionKey: () => {
+            const gcpProjectId = options.firebaseConfig?.projectId;
+            if (!gcpProjectId) {
+              return null;
+            }
+            return getSecurityRulesVersionKey(
+              gcpProjectId,
+              options.id || 'default',
+              FIRESTORE_RULES_VERSION,
+              options.firebaseConfig.databaseId
+            );
+          },
+        },
+        enabled: () =>
+          !process.env.FIRESTORE_EMULATOR_HOST &&
+          !isPlaceholderFirebaseProject(options.firebaseConfig) &&
+          Boolean(options.firebaseConfig?.projectId),
+        run: async () => {
+          const gcpProjectId = options.firebaseConfig.projectId!;
+          const databaseId = options.firebaseConfig.databaseId || '(default)';
+          const rootProjectId = options.id || 'default';
+          const db = getFirestore(app, databaseId);
+
+          // Firestore doc fast path: skip the Rules API when the project doc
+          // already records the latest securityRulesVersion.
+          const snap = await db
+            .doc(`Projects/${encodeURIComponent(rootProjectId)}`)
+            .get();
+          const storedVersion = snap.data()?.securityRulesVersion?.firestore;
           if (
-            options.experiments?.v2TranslationsManager &&
-            !isPlaceholderFirebaseProject(options.firebaseConfig)
+            typeof storedVersion === 'number' &&
+            storedVersion >= FIRESTORE_RULES_VERSION
           ) {
-            const {migrateV1TranslationsIfNeeded} =
-              await import('./translations-migration.js');
-            const cmsClient = new RootCMSClient(rootConfig);
-            try {
-              await migrateV1TranslationsIfNeeded(cmsClient, {
-                trigger: 'build',
-                // Schemas were written to `dist/collections` above.
-                getCollectionSchema: (collectionId) =>
-                  readBuiltCollectionSchema(rootConfig.rootDir, collectionId),
-                cacheDir: translationsMigrationCacheDir(rootConfig.rootDir),
-              });
-            } catch (err) {
-              const {isFirestoreAuthError} =
-                await import('./translations-migration.js');
+            return {
+              status: 'ok',
+              message: `Firestore security rules are up to date (v${storedVersion})`,
+            };
+          }
+
+          const {getSecurityRulesStatus} = await import('./security.js');
+          const status = await getSecurityRulesStatus({
+            gcpProjectId,
+            databaseId,
+            db,
+            rootProjectId,
+          });
+          if (status.status === 'up_to_date') {
+            return {
+              status: 'ok',
+              message: `Firestore security rules are up to date (v${status.deployedVersion ?? FIRESTORE_RULES_VERSION})`,
+            };
+          }
+          if (status.status === 'outdated') {
+            return {
+              status: 'warn',
+              message: 'Firestore security rules are out of date.',
+              fixCommand: 'npx root-cms update-firebase-security-rules',
+            };
+          }
+          return {
+            status: 'skipped',
+            message:
+              status.error || 'could not verify Firestore security rules',
+          };
+        },
+      },
+      {
+        id: 'root-cms:v1-translations-migration',
+        description: 'migrate v1 translations to the v2 translations manager',
+        kind: 'task',
+        phase: 'preRender',
+        modes: {
+          dev: 'background',
+          build: 'required',
+        },
+        enabled: () =>
+          Boolean(options.experiments?.v2TranslationsManager) &&
+          !isPlaceholderFirebaseProject(options.firebaseConfig),
+        run: async (ctx) => {
+          if (!ctx.rootConfig) {
+            return {status: 'skipped'};
+          }
+          const {
+            getTranslationsMigrationState,
+            isFirestoreAuthError,
+            isTranslationsMigrationComplete,
+            migrateV1TranslationsIfNeeded,
+          } = await import('./translations-migration.js');
+          const cmsClient = new RootCMSClient(ctx.rootConfig);
+
+          if (ctx.dryRun) {
+            const state = await getTranslationsMigrationState(cmsClient);
+            if (isTranslationsMigrationComplete(state)) {
+              return {
+                status: 'ok',
+                message: 'v1 translations already migrated',
+              };
+            }
+            if (state?.status === 'running') {
+              return {
+                status: 'warn',
+                message: 'v1 -> v2 translations migration is currently running',
+              };
+            }
+            const v1Snapshot = await cmsClient.db
+              .collection(`Projects/${cmsClient.projectId}/Translations`)
+              .count()
+              .get();
+            const numV1 = v1Snapshot.data().count;
+            if (numV1 === 0) {
+              return {
+                status: 'ok',
+                message: 'no v1 translations to migrate',
+              };
+            }
+            return {
+              status: 'warn',
+              message: `${numV1} v1 translation string(s) pending migration`,
+              fixCommand: 'npx root-cms translations.migrate',
+            };
+          }
+
+          let getCollectionSchema:
+            ((collectionId: string) => Promise<any>) | undefined;
+          if (ctx.command === 'build') {
+            // Schemas were emitted to `dist/collections` during the SSR bundle.
+            getCollectionSchema = (collectionId) =>
+              readBuiltCollectionSchema(ctx.rootDir, collectionId);
+          } else if (ctx.viteServer) {
+            const viteServer = ctx.viteServer;
+            getCollectionSchema = async (collectionId: string) => {
+              const project = (await viteServer.ssrLoadModule(
+                path.resolve(__dirname, './project.js')
+              )) as ProjectModule;
+              return project.getCollectionSchema(collectionId);
+            };
+          } else {
+            const {viteSsrLoadModule} = await import('@blinkk/root/node');
+            const project = (await viteSsrLoadModule(
+              ctx.rootConfig,
+              path.resolve(__dirname, './project.js')
+            )) as ProjectModule;
+            getCollectionSchema = async (collectionId: string) =>
+              project.getCollectionSchema(collectionId);
+          }
+
+          const trigger =
+            ctx.command === 'dev'
+              ? 'dev'
+              : ctx.command === 'build'
+                ? 'build'
+                : 'cli';
+          try {
+            const res = await migrateV1TranslationsIfNeeded(cmsClient, {
+              trigger,
+              getCollectionSchema,
+              cacheDir: translationsMigrationCacheDir(ctx.rootDir),
+            });
+            return {
+              status: 'ok',
+              message: res.skipped
+                ? 'v1 translations already migrated'
+                : 'v1 translations migrated',
+            };
+          } catch (err) {
+            if (ctx.command === 'build') {
               let message =
                 '[root cms] v1 -> v2 translations migration failed.';
               if (isFirestoreAuthError(err)) {
@@ -1494,12 +1657,17 @@ export function cmsPlugin(options: CMSPluginOptions): CMSPlugin {
                 ' to use the legacy v1 translations system, remove ' +
                 '`{experiments: {v2TranslationsManager: true}}`.';
               console.error(message);
-              throw err;
+            } else if (ctx.command === 'dev') {
+              console.error(
+                '[root cms] v1 -> v2 translations migration failed:'
+              );
+              console.error(err);
             }
+            throw err;
           }
         },
       },
-    ],
+    ] satisfies StartupTask[],
 
     /**
      * Attaches CMS-specific middleware to the Root.js server.
@@ -1540,122 +1708,6 @@ export function cmsPlugin(options: CMSPluginOptions): CMSPlugin {
             rootDir: serverOptions.rootConfig.rootDir,
           };
         }
-      }
-
-      // When the v2 translations manager is enabled, migrate v1
-      // translations on dev server startup. Fire-and-forget so dev startup
-      // isn't blocked; prod servers never migrate (the migration runs at build
-      // time during the `root build` server bundle step). Projects not yet
-      // connected to Firebase are skipped.
-      if (
-        options.experiments?.v2TranslationsManager &&
-        !isPlaceholderFirebaseProject(options.firebaseConfig) &&
-        serverOptions.type === 'dev'
-      ) {
-        import('./translations-migration.js')
-          .then(({migrateV1TranslationsIfNeeded}) => {
-            const rootConfig = serverOptions.rootConfig;
-            const cmsClient = new RootCMSClient(rootConfig);
-            const viteServer = devViteContext?.viteServer;
-            // Schemas are only available through vite's module loader.
-            const getCollectionSchema = viteServer
-              ? async (collectionId: string) => {
-                  const project = (await viteServer.ssrLoadModule(
-                    path.resolve(__dirname, './project.js')
-                  )) as ProjectModule;
-                  return project.getCollectionSchema(collectionId);
-                }
-              : undefined;
-            return migrateV1TranslationsIfNeeded(cmsClient, {
-              trigger: 'dev',
-              getCollectionSchema: getCollectionSchema,
-              cacheDir: translationsMigrationCacheDir(rootConfig.rootDir),
-            });
-          })
-          .catch((err) => {
-            console.error('[root cms] v1 -> v2 translations migration failed:');
-            console.error(err);
-          });
-      }
-
-      // Check whether the project's Firestore security rules are up to date on
-      // dev server startup. Fire-and-forget so startup isn't blocked, and
-      // cached locally in `node_modules/.cache/root-cms/security-rules.json`
-      // so verified projects skip Firestore/Rules API calls entirely until
-      // `FIRESTORE_RULES_VERSION` bumps.
-      if (
-        serverOptions.type === 'dev' &&
-        !process.env.FIRESTORE_EMULATOR_HOST &&
-        !isPlaceholderFirebaseProject(options.firebaseConfig) &&
-        options.firebaseConfig?.projectId
-      ) {
-        const gcpProjectId = options.firebaseConfig.projectId;
-        const databaseId = options.firebaseConfig.databaseId || '(default)';
-        const rootProjectId = options.id || 'default';
-        const rootDir = serverOptions.rootConfig.rootDir;
-        (async () => {
-          const {
-            FIRESTORE_RULES_VERSION,
-            getSecurityRulesStatus,
-            readCachedSecurityRulesVersion,
-            writeCachedSecurityRulesVersion,
-          } = await import('./security.js');
-          // Local disk cache fast path: zero DB or API calls once verified.
-          const cachedVersion = await readCachedSecurityRulesVersion(
-            rootDir,
-            gcpProjectId,
-            rootProjectId,
-            databaseId
-          );
-          if (
-            cachedVersion !== null &&
-            cachedVersion >= FIRESTORE_RULES_VERSION
-          ) {
-            return;
-          }
-          const db = getFirestore(app, databaseId);
-          // Firestore doc fast path: skip the Rules API when the project doc
-          // already records the latest securityRulesVersion.
-          const snap = await db
-            .doc(`Projects/${encodeURIComponent(rootProjectId)}`)
-            .get();
-          const storedVersion = snap.data()?.securityRulesVersion?.firestore;
-          if (
-            typeof storedVersion === 'number' &&
-            storedVersion >= FIRESTORE_RULES_VERSION
-          ) {
-            await writeCachedSecurityRulesVersion(
-              rootDir,
-              gcpProjectId,
-              rootProjectId,
-              storedVersion,
-              databaseId
-            );
-            return;
-          }
-          const status = await getSecurityRulesStatus({
-            gcpProjectId,
-            databaseId,
-            db,
-            rootProjectId,
-          });
-          if (status.status === 'up_to_date') {
-            await writeCachedSecurityRulesVersion(
-              rootDir,
-              gcpProjectId,
-              rootProjectId,
-              status.deployedVersion ?? FIRESTORE_RULES_VERSION,
-              databaseId
-            );
-          } else if (status.status === 'outdated') {
-            console.warn(
-              '\n⚠ Firestore security rules are out of date.\n' +
-                '  Run `npx root-cms update-firebase-security-rules` to update.\n'
-            );
-          }
-        })().catch(() => {
-          // Ignore offline or IAM errors during dev startup.
-        });
       }
 
       // The AI "prepare" routes can carry a moderately large body (the edit
