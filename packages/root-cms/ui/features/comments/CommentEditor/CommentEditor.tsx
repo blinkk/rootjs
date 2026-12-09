@@ -4,6 +4,8 @@ import {LexicalEditor} from '../../documents/components/RichTextEditor/lexical/L
 
 export interface CommentEditorProps {
   className?: string;
+  /** Accessible name for the editable area. */
+  ariaLabel?: string;
   placeholder?: string;
   value?: RichTextData | null;
   onChange?: (value: RichTextData | null) => void;
@@ -93,6 +95,7 @@ export function CommentEditor(props: CommentEditorProps) {
     >
       <LexicalEditor
         className={cn('CommentEditor w-full', props.className)}
+        ariaLabel={props.ariaLabel}
         placeholder={props.placeholder}
         value={props.value}
         onChange={props.onChange}

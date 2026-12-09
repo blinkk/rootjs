@@ -222,6 +222,7 @@ export async function setDefaultTaskAssignee(assignee: string | null) {
 export async function createTask(options: {
   title: string;
   description?: string;
+  descriptionBody?: RichTextData | null;
   assignee?: string | null;
   priority?: TaskPriority;
   targetLaunch?: TaskTargetLaunchInput | null;
@@ -235,6 +236,12 @@ export async function createTask(options: {
   const priority = options.priority || 'normal';
   const status = 'new';
   const targetLaunch = normalizeTaskTargetLaunchInput(options.targetLaunch);
+  const description = options.descriptionBody
+    ? getRichTextPlainText(options.descriptionBody)
+    : (options.description || '').trim();
+  // Rich text with no visible text (e.g. only spaces) clears the description.
+  const descriptionBody =
+    description && options.descriptionBody ? options.descriptionBody : null;
   const taskId = await runTransaction(db, async (transaction) => {
     const counterRef = taskCounterDocRef();
     const counterSnapshot = await transaction.get(counterRef);
@@ -258,7 +265,8 @@ export async function createTask(options: {
         transaction.set(taskRef, {
           id: String(nextTaskId),
           title: options.title,
-          description: options.description || '',
+          description,
+          descriptionBody,
           assignee: assignee ?? null,
           priority,
           status,
