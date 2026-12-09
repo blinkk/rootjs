@@ -1,6 +1,11 @@
-import {TOGGLE_LINK_COMMAND} from '@lexical/link';
-import {HeadingTagType} from '@lexical/rich-text';
+import {$isLinkNode, TOGGLE_LINK_COMMAND} from '@lexical/link';
+import {$isListNode, ListNode} from '@lexical/list';
+import {$isHeadingNode, HeadingTagType} from '@lexical/rich-text';
+import {$findMatchingParent, $getNearestNodeOfType} from '@lexical/utils';
 import {
+  $getSelection,
+  $isRangeSelection,
+  $isRootOrShadowRoot,
   COMMAND_PRIORITY_NORMAL,
   FORMAT_TEXT_COMMAND,
   INDENT_CONTENT_COMMAND,
@@ -11,7 +16,8 @@ import {
 } from 'lexical';
 import {Dispatch, useEffect} from 'preact/hooks';
 
-import {useToolbar} from '../hooks/useToolbar.js';
+import {TOOLBAR_BLOCK_LABELS, ToolbarBlockType} from '../hooks/useToolbar.js';
+import {getSelectedNode} from '../utils/selection.js';
 import {
   isClearFormatting,
   isFormatBulletList,
@@ -38,9 +44,53 @@ export interface ShortcutsPluginProps {
   setIsLinkEditMode: Dispatch<boolean>;
 }
 
+/**
+ * Reads the current block type and link state directly from the Lexical
+ * selection so shortcuts work even when `ToolbarPlugin` is hidden.
+ */
+function $getSelectionFormattingState(): {
+  blockType: ToolbarBlockType;
+  isLink: boolean;
+} {
+  const selection = $getSelection();
+  if (!$isRangeSelection(selection)) {
+    return {blockType: 'paragraph', isLink: false};
+  }
+
+  const node = getSelectedNode(selection);
+  const parent = node.getParent();
+  const isLink = $isLinkNode(parent) || $isLinkNode(node);
+
+  const anchorNode = selection.anchor.getNode();
+  let element =
+    anchorNode.getKey() === 'root'
+      ? anchorNode
+      : $findMatchingParent(anchorNode, (e) => {
+          const p = e.getParent();
+          return p !== null && $isRootOrShadowRoot(p);
+        });
+  if (element === null) {
+    element = anchorNode.getTopLevelElementOrThrow();
+  }
+
+  let blockType: ToolbarBlockType = 'paragraph';
+  if ($isListNode(element)) {
+    const parentList = $getNearestNodeOfType<ListNode>(anchorNode, ListNode);
+    const type = parentList ? parentList.getListType() : element.getListType();
+    if (type in TOOLBAR_BLOCK_LABELS) {
+      blockType = type as ToolbarBlockType;
+    }
+  } else if ($isHeadingNode(element)) {
+    blockType = element.getTag() as ToolbarBlockType;
+  } else if (element.getType() in TOOLBAR_BLOCK_LABELS) {
+    blockType = element.getType() as ToolbarBlockType;
+  }
+
+  return {blockType, isLink};
+}
+
 export function ShortcutsPlugin(props: ShortcutsPluginProps): null {
   const {editor, setIsLinkEditMode} = props;
-  const {toolbarState} = useToolbar();
 
   useEffect(() => {
     const keyboardShortcutsHandler = (event: KeyboardEvent) => {
@@ -53,11 +103,14 @@ export function ShortcutsPlugin(props: ShortcutsPluginProps): null {
       } else if (isFormatHeading(event)) {
         const {code} = event;
         const headingSize = `h${code[code.length - 1]}` as HeadingTagType;
-        formatHeading(editor, toolbarState.blockType, headingSize);
+        const {blockType} = $getSelectionFormattingState();
+        formatHeading(editor, blockType, headingSize);
       } else if (isFormatBulletList(event)) {
-        formatBulletList(editor, toolbarState.blockType);
+        const {blockType} = $getSelectionFormattingState();
+        formatBulletList(editor, blockType);
       } else if (isFormatNumberedList(event)) {
-        formatNumberedList(editor, toolbarState.blockType);
+        const {blockType} = $getSelectionFormattingState();
+        formatNumberedList(editor, blockType);
       } else if (isStrikeThrough(event)) {
         editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'strikethrough');
       } else if (isIndent(event)) {
@@ -71,8 +124,9 @@ export function ShortcutsPlugin(props: ShortcutsPluginProps): null {
       } else if (isClearFormatting(event)) {
         clearFormatting(editor);
       } else if (isInsertLink(event)) {
-        const url = toolbarState.isLink ? null : '';
-        setIsLinkEditMode(!toolbarState.isLink);
+        const {isLink} = $getSelectionFormattingState();
+        const url = isLink ? null : '';
+        setIsLinkEditMode(!isLink);
         editor.dispatchCommand(TOGGLE_LINK_COMMAND, url);
       } else {
         // No match for any of the event handlers.
@@ -87,7 +141,7 @@ export function ShortcutsPlugin(props: ShortcutsPluginProps): null {
       keyboardShortcutsHandler,
       COMMAND_PRIORITY_NORMAL
     );
-  }, [editor, toolbarState.isLink, toolbarState.blockType, setIsLinkEditMode]);
+  }, [editor, setIsLinkEditMode]);
 
   return null;
 }

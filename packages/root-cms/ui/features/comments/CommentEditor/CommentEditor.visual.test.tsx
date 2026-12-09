@@ -2,6 +2,7 @@ import '../../../styles/tailwind.out.css';
 import '../../../styles/global.css';
 import '../../../styles/theme.css';
 
+import {IS_APPLE} from '@lexical/utils';
 import {cleanup, render, screen, waitFor} from '@testing-library/preact';
 import {userEvent} from '@testing-library/user-event';
 import {afterAll, afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
@@ -111,5 +112,97 @@ describe('CommentEditor', () => {
     expect(
       screen.queryByRole('listbox', {name: 'User mention suggestions'})
     ).toBeNull();
+  });
+
+  it('auto-formats markdown lists, inline styles, and links', async () => {
+    const user = userEvent.setup();
+    let value: RichTextData | null = null;
+    render(
+      <CommentEditor
+        variant="minimal"
+        placeholder="Description…"
+        onChange={(next) => {
+          value = next;
+        }}
+      />
+    );
+    const editor = document.querySelector<HTMLElement>(
+      '.LexicalEditor__editor'
+    )!;
+    await user.click(editor);
+    // Double `[` escapes the literal bracket in user-event's keyboard syntax.
+    await user.keyboard(
+      '- lorem **bold** [[Root.js](https://rootjs.dev){Enter}second item'
+    );
+
+    await waitFor(() => {
+      const items = editor.querySelectorAll('ul > li');
+      expect(items).toHaveLength(2);
+      expect(
+        items[0].querySelector('strong, .LexicalTheme__textBold')?.textContent
+      ).toBe('bold');
+      const link = items[0].querySelector('a');
+      expect(link?.getAttribute('href')).toBe('https://rootjs.dev');
+      expect(link?.textContent).toBe('Root.js');
+      expect(items[1].textContent).toBe('second item');
+    });
+
+    await waitFor(() => {
+      expect(value?.blocks).toEqual([
+        {
+          type: 'unorderedList',
+          data: {
+            style: 'unordered',
+            items: [
+              {
+                content:
+                  'lorem <b>bold</b> <a href="https://rootjs.dev">Root.js</a>',
+              },
+              {content: 'second item'},
+            ],
+          },
+        },
+      ]);
+    });
+  });
+
+  it('undoes markdown auto-formatting back to literal text', async () => {
+    const user = userEvent.setup();
+    const undoKey = IS_APPLE ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}';
+    let value: RichTextData | null = null;
+    render(
+      <CommentEditor
+        variant="minimal"
+        placeholder="Description…"
+        onChange={(next) => {
+          value = next;
+        }}
+      />
+    );
+    const editor = document.querySelector<HTMLElement>(
+      '.LexicalEditor__editor'
+    )!;
+    await user.click(editor);
+
+    // Typing `- ` converts to a bullet list; undo restores literal `- `.
+    await user.keyboard('- ');
+    await waitFor(() => {
+      expect(editor.querySelector('ul > li')).not.toBeNull();
+    });
+
+    await user.keyboard(undoKey);
+    await waitFor(() => {
+      expect(editor.querySelector('ul')).toBeNull();
+      expect(editor.textContent).toBe('- ');
+    });
+
+    // Continuing to type after undo keeps plain text instead of re-converting.
+    await user.keyboard('lorem ipsum');
+    await waitFor(() => {
+      expect(editor.querySelector('ul')).toBeNull();
+      expect(value?.blocks).toEqual([
+        {type: 'paragraph', data: {text: '- lorem ipsum'}},
+      ]);
+    });
   });
 });

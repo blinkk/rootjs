@@ -660,8 +660,8 @@ function TaskDescription(props: {task: Task}) {
           body={task.descriptionBody}
         />
       ) : task.description ? (
-        // Plain-text descriptions (saved before rich text support, or from
-        // the task list's quick-add form) keep their spacing and indentation.
+        // Plain-text descriptions (saved before rich text support) keep their
+        // spacing and indentation.
         <div className="TaskPage__description__content mt-1 whitespace-pre-wrap text-base leading-normal">
           {task.description}
         </div>

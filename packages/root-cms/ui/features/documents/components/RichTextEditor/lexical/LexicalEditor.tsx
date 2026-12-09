@@ -125,6 +125,8 @@ export interface LexicalEditorProps {
   className?: string;
   /** The deep key of the rich text field, used for cross-component targeting. */
   deepKey?: string;
+  /** Accessible name for the editable area. */
+  ariaLabel?: string;
   placeholder?: string;
   value?: RichTextData | null;
   onChange?: (value: RichTextData | null) => void;
@@ -182,6 +184,7 @@ export function LexicalEditor(props: LexicalEditorProps) {
           >
             <Editor
               deepKey={props.deepKey}
+              ariaLabel={props.ariaLabel}
               placeholder={props.placeholder}
               value={props.value}
               onChange={props.onChange}
@@ -250,6 +253,8 @@ const BUILT_IN_BLOCKS = [INSERT_IMAGE_BLOCK, INSERT_HTML_BLOCK];
 interface EditorProps {
   /** The deep key of the rich text field, used for cross-component targeting. */
   deepKey?: string;
+  /** Accessible name for the editable area. */
+  ariaLabel?: string;
   placeholder?: string;
   value?: RichTextData | null;
   onChange?: (value: RichTextData | null) => void;
@@ -633,6 +638,7 @@ function Editor(props: EditorProps) {
               <div className="LexicalEditor__root" ref={onRef}>
                 <ContentEditable
                   className="LexicalEditor__editor Prose"
+                  aria-label={props.ariaLabel}
                   aria-placeholder={placeholder}
                   placeholder={<Placeholder placeholder={placeholder} />}
                 />
@@ -663,6 +669,7 @@ function Editor(props: EditorProps) {
           <>
             <FloatingToolbarPlugin
               anchorElem={floatingAnchorElem}
+              variant={props.variant}
               setIsLinkEditMode={setIsLinkEditMode}
             />
             <FloatingLinkEditorPlugin

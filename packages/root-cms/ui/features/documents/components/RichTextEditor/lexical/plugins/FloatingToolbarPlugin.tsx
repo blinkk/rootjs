@@ -1,13 +1,20 @@
 import {$isCodeHighlightNode} from '@lexical/code';
 import {$isLinkNode, TOGGLE_LINK_COMMAND} from '@lexical/link';
+import {$isListNode, ListNode} from '@lexical/list';
 import {useLexicalComposerContext} from '@lexical/react/LexicalComposerContext';
-import {mergeRegister} from '@lexical/utils';
+import {
+  $findMatchingParent,
+  $getNearestNodeOfType,
+  mergeRegister,
+} from '@lexical/utils';
 import {
   IconBold,
   IconClearFormatting,
   IconCode,
   IconItalic,
   IconLink,
+  IconList,
+  IconListNumbers,
   IconStrikethrough,
   IconSubscript,
   IconSuperscript,
@@ -17,6 +24,7 @@ import {
   $getSelection,
   $isParagraphNode,
   $isRangeSelection,
+  $isRootOrShadowRoot,
   $isTextNode,
   COMMAND_PRIORITY_LOW,
   FORMAT_TEXT_COMMAND,
@@ -28,7 +36,11 @@ import {createPortal} from 'preact/compat';
 import {Dispatch, useCallback, useEffect, useRef, useState} from 'preact/hooks';
 import {getDOMRangeRect, getSelectedNode} from '../utils/selection.js';
 import {SHORTCUTS} from '../utils/shortcuts.js';
-import {clearFormatting} from '../utils/toolbar.js';
+import {
+  clearFormatting,
+  formatBulletList,
+  formatNumberedList,
+} from '../utils/toolbar.js';
 import {ToolbarActionIcon} from './ToolbarPlugin.js';
 
 const VERTICAL_GAP = 12;
@@ -43,6 +55,8 @@ const FLOATING_ICON_CLASSES = 'text-strong aria-pressed:border-input-border';
 interface FloatingToolbarProps {
   editor: LexicalEditor;
   anchorElem: HTMLElement;
+  variant?: 'document' | 'comment';
+  blockType: string;
   isBold: boolean;
   isCode: boolean;
   isItalic: boolean;
@@ -58,6 +72,8 @@ function FloatingToolbar(props: FloatingToolbarProps) {
   const {
     editor,
     anchorElem,
+    variant,
+    blockType,
     isLink,
     isBold,
     isCode,
@@ -68,6 +84,7 @@ function FloatingToolbar(props: FloatingToolbarProps) {
     isSuperscript,
     setIsLinkEditMode,
   } = props;
+  const isCommentVariant = variant === 'comment';
   const popupCharStylesEditorRef = useRef<HTMLDivElement | null>(null);
 
   const insertLink = useCallback(() => {
@@ -252,28 +269,57 @@ function FloatingToolbar(props: FloatingToolbarProps) {
           >
             <IconStrikethrough />
           </ToolbarActionIcon>
-          <ToolbarActionIcon
-            variant="subtle"
-            className={FLOATING_ICON_CLASSES}
-            tooltip={`Superscript (${SHORTCUTS.SUPERSCRIPT})`}
-            active={isSuperscript}
-            onClick={() => {
-              editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'superscript');
-            }}
-          >
-            <IconSuperscript />
-          </ToolbarActionIcon>
-          <ToolbarActionIcon
-            variant="subtle"
-            className={FLOATING_ICON_CLASSES}
-            tooltip={`Subscript (${SHORTCUTS.SUBSCRIPT})`}
-            active={isSubscript}
-            onClick={() => {
-              editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'subscript');
-            }}
-          >
-            <IconSubscript />
-          </ToolbarActionIcon>
+          {isCommentVariant ? (
+            <>
+              <ToolbarActionIcon
+                variant="subtle"
+                className={FLOATING_ICON_CLASSES}
+                tooltip={`Bullet list (${SHORTCUTS.BULLET_LIST})`}
+                active={blockType === 'bullet'}
+                onClick={() => {
+                  formatBulletList(editor, blockType);
+                }}
+              >
+                <IconList />
+              </ToolbarActionIcon>
+              <ToolbarActionIcon
+                variant="subtle"
+                className={FLOATING_ICON_CLASSES}
+                tooltip={`Numbered list (${SHORTCUTS.NUMBERED_LIST})`}
+                active={blockType === 'number'}
+                onClick={() => {
+                  formatNumberedList(editor, blockType);
+                }}
+              >
+                <IconListNumbers />
+              </ToolbarActionIcon>
+            </>
+          ) : (
+            <>
+              <ToolbarActionIcon
+                variant="subtle"
+                className={FLOATING_ICON_CLASSES}
+                tooltip={`Superscript (${SHORTCUTS.SUPERSCRIPT})`}
+                active={isSuperscript}
+                onClick={() => {
+                  editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'superscript');
+                }}
+              >
+                <IconSuperscript />
+              </ToolbarActionIcon>
+              <ToolbarActionIcon
+                variant="subtle"
+                className={FLOATING_ICON_CLASSES}
+                tooltip={`Subscript (${SHORTCUTS.SUBSCRIPT})`}
+                active={isSubscript}
+                onClick={() => {
+                  editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'subscript');
+                }}
+              >
+                <IconSubscript />
+              </ToolbarActionIcon>
+            </>
+          )}
           <ToolbarActionIcon
             variant="subtle"
             className={FLOATING_ICON_CLASSES}
@@ -313,9 +359,11 @@ function FloatingToolbar(props: FloatingToolbarProps) {
 function useFloatingTextFormatToolbar(
   editor: LexicalEditor,
   anchorElem: HTMLElement,
-  setIsLinkEditMode: Dispatch<boolean>
+  setIsLinkEditMode: Dispatch<boolean>,
+  variant?: 'document' | 'comment'
 ) {
   const [isText, setIsText] = useState(false);
+  const [blockType, setBlockType] = useState('paragraph');
   const [isLink, setIsLink] = useState(false);
   const [isBold, setIsBold] = useState(false);
   const [isCode, setIsCode] = useState(false);
@@ -328,7 +376,7 @@ function useFloatingTextFormatToolbar(
   const updatePopup = useCallback(() => {
     editor.getEditorState().read(
       () => {
-        // Should not to pop up the floating toolbar when using IME input.
+        // Should not pop up the floating toolbar when using IME input.
         if (editor.isComposing()) {
           return;
         }
@@ -352,7 +400,31 @@ function useFloatingTextFormatToolbar(
 
         const node = getSelectedNode(selection);
 
-        // Update text format
+        // Update block type for list toggles in comment editors.
+        const anchorNode = selection.anchor.getNode();
+        let topElement =
+          anchorNode.getKey() === 'root'
+            ? anchorNode
+            : $findMatchingParent(anchorNode, (e) => {
+                const p = e.getParent();
+                return p !== null && $isRootOrShadowRoot(p);
+              });
+        if (topElement === null) {
+          topElement = anchorNode.getTopLevelElementOrThrow();
+        }
+        if ($isListNode(topElement)) {
+          const parentList = $getNearestNodeOfType<ListNode>(
+            anchorNode,
+            ListNode
+          );
+          setBlockType(
+            parentList ? parentList.getListType() : topElement.getListType()
+          );
+        } else {
+          setBlockType(topElement.getType());
+        }
+
+        // Update text format.
         setIsBold(selection.hasFormat('bold'));
         setIsCode(selection.hasFormat('code'));
         setIsItalic(selection.hasFormat('italic'));
@@ -361,7 +433,7 @@ function useFloatingTextFormatToolbar(
         setIsSubscript(selection.hasFormat('subscript'));
         setIsSuperscript(selection.hasFormat('superscript'));
 
-        // Update links
+        // Update links.
         const parent = node.getParent();
         if ($isLinkNode(parent) || $isLinkNode(node)) {
           setIsLink(true);
@@ -416,6 +488,8 @@ function useFloatingTextFormatToolbar(
     <FloatingToolbar
       editor={editor}
       anchorElem={anchorElem}
+      variant={variant}
+      blockType={blockType}
       isLink={isLink}
       isBold={isBold}
       isCode={isCode}
@@ -432,13 +506,19 @@ function useFloatingTextFormatToolbar(
 
 interface FloatingToolbarPluginProps {
   anchorElem?: HTMLElement;
+  variant?: 'document' | 'comment';
   setIsLinkEditMode: Dispatch<boolean>;
 }
 
 export function FloatingToolbarPlugin(props: FloatingToolbarPluginProps) {
-  const {anchorElem = document.body, setIsLinkEditMode} = props;
+  const {anchorElem = document.body, variant, setIsLinkEditMode} = props;
   const [editor] = useLexicalComposerContext();
-  return useFloatingTextFormatToolbar(editor, anchorElem, setIsLinkEditMode);
+  return useFloatingTextFormatToolbar(
+    editor,
+    anchorElem,
+    setIsLinkEditMode,
+    variant
+  );
 }
 
 export function setFloatingElemPosition(

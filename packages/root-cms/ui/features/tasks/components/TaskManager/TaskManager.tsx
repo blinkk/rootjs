@@ -13,6 +13,7 @@ import {
 import {Timestamp} from 'firebase/firestore';
 import type {JSX} from 'preact';
 import {useEffect, useMemo, useState} from 'preact/hooks';
+import {RichTextData} from '../../../../../shared/richtext.js';
 import {Surface} from '../../../../components/Surface/Surface.js';
 import {useLocalStorage} from '../../../../hooks/useLocalStorage.js';
 import {Badge, BadgeGradient} from '../../../../primitives/Badge/Badge.js';
@@ -25,6 +26,7 @@ import {Switch} from '../../../../primitives/Switch/Switch.js';
 import {showNotification} from '../../../../primitives/Toast/toastStore.js';
 import {cn, joinClassNames} from '../../../../utils/classes.js';
 import {errorMessage} from '../../../../utils/notifications.js';
+import {CommentEditor} from '../../../comments/CommentEditor/CommentEditor.js';
 import {UserAvatar} from '../../../users/UserAvatar/UserAvatar.js';
 import {UserSelect} from '../../../users/UserSelect/UserSelect.js';
 import {UserTag} from '../../../users/UserTag/UserTag.js';
@@ -149,7 +151,8 @@ export interface TaskManagerProps {
 /** Self-contained task composer so typing doesn't re-render the task list. */
 function TaskComposer() {
   const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
+  const [description, setDescription] = useState<RichTextData | null>(null);
+  const [editorKey, setEditorKey] = useState(0);
   const [assigneeEmail, setAssigneeEmail] = useState('');
   const [assignPopoverOpen, setAssignPopoverOpen] = useState(false);
   const [priority, setPriority] = useState<TaskPriority>('normal');
@@ -162,6 +165,20 @@ function TaskComposer() {
 
   const canCreate = Boolean(title.trim()) && !creating;
   const descriptionOpen = Boolean(title.trim() || description);
+  const [drawerOverflowVisible, setDrawerOverflowVisible] = useState(false);
+
+  // Release overflow clipping once the drawer finishes opening so the
+  // floating formatting toolbar and link editor can extend outside it.
+  useEffect(() => {
+    if (!descriptionOpen) {
+      setDrawerOverflowVisible(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDrawerOverflowVisible(true);
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [descriptionOpen]);
 
   function openTargetDatePopover() {
     setTargetLaunchDraft(
@@ -183,23 +200,23 @@ function TaskComposer() {
     }
   }
 
-  async function onSubmit(e: Event) {
-    e.preventDefault();
+  async function submitTask() {
     const taskTitle = title.trim();
-    if (!taskTitle) {
+    if (!taskTitle || creating) {
       return;
     }
     setCreating(true);
     try {
       await createTask({
         title: taskTitle,
-        description: description.trim(),
+        descriptionBody: description,
         assignee: assigneeEmail.trim() || undefined,
         priority,
         targetLaunch,
       });
       setTitle('');
-      setDescription('');
+      setDescription(null);
+      setEditorKey((value) => value + 1);
       setAssigneeEmail('');
       setPriority('normal');
       setTargetLaunch(null);
@@ -218,6 +235,11 @@ function TaskComposer() {
     } finally {
       setCreating(false);
     }
+  }
+
+  function onSubmit(e: Event) {
+    e.preventDefault();
+    submitTask();
   }
 
   return (
@@ -245,18 +267,23 @@ function TaskComposer() {
           descriptionOpen && 'TaskManager__composer__drawer--open'
         )}
         aria-hidden={!descriptionOpen}
+        inert={!descriptionOpen || undefined}
       >
-        <div className="TaskManager__composer__drawer__inner min-h-0 overflow-hidden pr-2 pl-7.5">
-          <textarea
-            className="TaskManager__composer__description my-1 box-border block max-h-60 min-h-15 w-full resize-none appearance-none border-0 bg-transparent p-0 font-sans text-base leading-5 text-fg outline-none field-sizing-content placeholder:text-subtle"
-            aria-label="Task description"
+        <div
+          className={joinClassNames(
+            'TaskManager__composer__drawer__inner min-h-0 pr-2 pl-7.5',
+            drawerOverflowVisible ? 'overflow-visible' : 'overflow-hidden'
+          )}
+        >
+          <CommentEditor
+            key={editorKey}
+            className="TaskManager__composer__description"
+            variant="minimal"
+            ariaLabel="Task description"
             value={description}
-            rows={3}
-            tabIndex={descriptionOpen ? 0 : -1}
             placeholder="Add a description. Specify scope, collection, and acceptance criteria."
-            onInput={(e) => {
-              setDescription((e.currentTarget as HTMLTextAreaElement).value);
-            }}
+            onChange={setDescription}
+            onSubmitShortcut={submitTask}
           />
         </div>
       </div>

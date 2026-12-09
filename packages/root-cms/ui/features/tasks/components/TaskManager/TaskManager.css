@@ -48,6 +48,34 @@
     grid-template-rows: 1fr;
   }
 
+  /*
+   * Blend the description editor into the composer card, matching the title
+   * input's left alignment and keeping long descriptions scrollable without
+   * clipping the floating toolbar or link editor.
+   */
+  .TaskManager__composer .CommentEditor.LexicalEditor .LexicalEditor__editor,
+  .TaskManager__composer
+    .CommentEditor.LexicalEditor
+    .LexicalEditor__editor:focus {
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    color: var(--cms-color-text);
+    line-height: 1.5;
+    max-height: 240px;
+    min-height: 60px;
+    overflow-y: auto;
+    padding: 4px 0 8px;
+  }
+
+  .TaskManager__composer
+    .CommentEditor.LexicalEditor
+    .LexicalEditor__placeholder {
+    color: var(--cms-color-text-subtle);
+    left: 0;
+    top: 4px;
+  }
+
   /* Cap columns at the width they have in the 3-up (open) layout. */
   .TaskManager__board {
     grid-auto-columns: minmax(250px, calc((100% - 32px) / 3));
