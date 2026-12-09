@@ -399,3 +399,66 @@ test('deduplicates getStaticPaths across locales, isolates params under concurre
     vi.resetModules();
   }
 });
+
+test('getStaticPaths handles empty or omitted optional catch-all params', async () => {
+  const docsModule: RouteModule = {
+    default: (() => null) as any,
+    getStaticPaths: async () => ({
+      paths: [{params: {slug: ''}}, {params: {slug: 'getting-started'}}],
+    }),
+  };
+  const rootCatchAllModule: RouteModule = {
+    default: (() => null) as any,
+    getStaticPaths: async () => ({
+      paths: [{params: {}}, {params: {slug: 'about'}}],
+    }),
+  };
+
+  vi.resetModules();
+  vi.doMock('virtual:root/routes', () => ({
+    ROUTE_MODULES: {
+      '/routes/docs/[[...slug]].tsx': docsModule,
+      '/routes/[[...slug]].tsx': rootCatchAllModule,
+    },
+    POD_ROUTE_MODULES: {},
+  }));
+  try {
+    const {Renderer} = await import('../src/render/render.js');
+    const rootConfig: any = {
+      rootDir: '/test',
+      i18n: {
+        locales: ['en', 'es'],
+        defaultLocale: 'en',
+        urlFormat: '/[locale]/[base]/[path]',
+      },
+    };
+    const renderer = new Renderer(rootConfig, {
+      assetMap: {get: async () => undefined} as any,
+      elementGraph: {sourceFiles: {}} as any,
+    });
+    const sitemap = await renderer.getSitemap();
+    expect(Object.keys(sitemap).sort()).toEqual([
+      '/',
+      '/about',
+      '/docs',
+      '/docs/getting-started',
+      '/en',
+      '/en/about',
+      '/en/docs',
+      '/en/docs/getting-started',
+      '/es',
+      '/es/about',
+      '/es/docs',
+      '/es/docs/getting-started',
+    ]);
+
+    // Rendering the empty optional catch-all route should also succeed.
+    const html = await renderer.renderRoute(sitemap['/docs'].route, {
+      routeParams: sitemap['/docs'].params,
+    });
+    expect(html).toBeDefined();
+  } finally {
+    vi.doUnmock('virtual:root/routes');
+    vi.resetModules();
+  }
+});

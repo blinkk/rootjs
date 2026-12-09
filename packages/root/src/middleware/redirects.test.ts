@@ -34,3 +34,19 @@ test('ignores redirects with destination params missing from source', () => {
   expect(next).toHaveBeenCalled();
   warn.mockRestore();
 });
+
+test('redirects with optional catch-all params', () => {
+  const {res: rootRes, next: rootNext} = runMiddleware(
+    [{source: '/old/[[...slug]]', destination: '/new/[[...slug]]', type: 301}],
+    '/old'
+  );
+  expect(rootRes.redirect).toHaveBeenCalledWith(301, '/new');
+  expect(rootNext).not.toHaveBeenCalled();
+
+  const {res: nestedRes, next: nestedNext} = runMiddleware(
+    [{source: '/old/[[...slug]]', destination: '/new/[[...slug]]', type: 301}],
+    '/old/a/b'
+  );
+  expect(nestedRes.redirect).toHaveBeenCalledWith(301, '/new/a/b');
+  expect(nestedNext).not.toHaveBeenCalled();
+});
