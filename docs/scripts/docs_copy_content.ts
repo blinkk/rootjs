@@ -1466,48 +1466,35 @@ export function blogRedirectPlugin(): Plugin {
           'Startup tasks',
           [
             p(
-              `Plugins can register version checks, environment checks and idempotent migrations on ${c('startupTasks')}. Each entry is a ${a('/docs/api/root/#blinkk-root-startuptask', c('StartupTask'))} with a stable namespaced ${c('id')}, a ${c('kind')} (${c("'check'")} for strictly read-only inspections or ${c("'task'")} for mutating migrations and syncs), and per-command execution ${c('modes')}: ${c("'off'")}, ${c("'background'")} (fire-and-forget), ${c("'blocking'")} (awaited, degrades failures and timeouts to a warning), or ${c("'required'")} (awaited, aborts the command on error).`
-            ),
-            p(
-              `Read-only checks default to ${c("'background'")} in ${c('root dev')} and ${c("'off'")} in ${c('build')}, ${c('preview')} and ${c('start')}; mutating tasks default to ${c("'off'")} everywhere until you opt them in. Tasks run in the ${c("'startup'")} phase right after ${c('root.config.ts')} loads, or in ${c("'preRender'")} once server modules and compiled schemas are available.`
+              `Plugins can register checks and setup tasks on ${c('startupTasks')} — useful for verifying environment config, warning about outdated dependencies, or running a migration before a build. Read-only checks run in the background when ${c('root dev')} starts so they don't slow you down, while required tasks can block ${c('root build')} if something needs attention first.`
             ),
           ],
           [
             code(
               'ts',
               `
-// @/plugins/schema-check.ts
+// @/plugins/env-check.ts
 
 import type {Plugin} from '@blinkk/root';
 
-export function schemaCheckPlugin(): Plugin {
+export function envCheckPlugin(): Plugin {
   return {
-    name: 'schema-check',
+    name: 'env-check',
     startupTasks: [
       {
-        id: 'acme:api-compat',
-        description: 'verify external API schema version',
+        id: 'acme:env-check',
+        description: 'verify required environment variables',
         kind: 'check',
-        phase: 'startup',
         modes: {dev: 'background', build: 'required'},
-        timeoutMs: 5000,
-        cache: {
-          scope: 'project',
-          versionKey: () => 'v2',
-        },
-        run: async (ctx) => {
-          const res = await fetch('https://api.example.com/version', {
-            signal: ctx.signal,
-          });
-          const data = (await res.json()) as {version: string};
-          if (data.version !== 'v2') {
+        run: async () => {
+          if (!process.env.ACME_API_KEY) {
             return {
-              status: 'warn',
-              message: \`expected API v2, got \${data.version}\`,
-              fixCommand: 'pnpm exec acme-migrate',
+              status: 'error',
+              message: 'ACME_API_KEY is not set',
+              fixCommand: 'pnpm exec root secrets sync',
             };
           }
-          return {status: 'ok', message: 'API schema is up to date'};
+          return {status: 'ok'};
         },
       },
     ],
