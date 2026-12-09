@@ -550,3 +550,20 @@ export function getFirestoreConsoleRulesUrl(
   const dbSegment = id === '(default)' ? '-default-' : encodeURIComponent(id);
   return `https://console.firebase.google.com/project/${encodeURIComponent(gcpProjectId)}/firestore/databases/${dbSegment}/security/rules`;
 }
+
+/** Startup task id for the Firestore security rules check. */
+export const SECURITY_RULES_STARTUP_TASK_ID = 'root-cms:security-rules';
+
+/**
+ * Builds the project startup cache version key for Firestore security rules.
+ * Encodes the GCP project, database id, Root CMS project id, and rules version
+ * so changing any of them invalidates the local cache immediately.
+ */
+export function getSecurityRulesVersionKey(
+  gcpProjectId: string,
+  rootProjectId: string,
+  firestoreVersion: number,
+  databaseId?: string | null
+): string {
+  return `${gcpProjectId}/${normalizeFirestoreDatabaseId(databaseId)}/${rootProjectId}/v${firestoreVersion}`;
+}

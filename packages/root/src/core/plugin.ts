@@ -1,6 +1,7 @@
 import {ViteDevServer, PluginOption as VitePlugin} from 'vite';
 import {RootConfig} from './config.js';
 import {Pod, PodFactory} from './pod.js';
+import {StartupTask} from './startup.js';
 import {NextFunction, Request, Response, Server} from './types.js';
 
 type MaybePromise<T> = T | Promise<T>;
@@ -91,6 +92,12 @@ export interface Plugin {
    * pods, or a factory that receives the rootConfig.
    */
   pod?: Pod | Pod[] | PodFactory;
+
+  /**
+   * Startup checks and migrations run by Root.js CLI commands (`dev`, `build`,
+   * `preview`, `start`, and `root startup`).
+   */
+  startupTasks?: StartupTask[];
 }
 
 /**

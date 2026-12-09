@@ -1394,7 +1394,7 @@ export default defineConfig({
 
 const PLUGINS: DocCopy = {
   slug: 'plugins',
-  note: 'Links to the new Pods page.',
+  note: 'Adds a Startup tasks section covering Plugin.startupTasks, root startup, and ROOT_SKIP_STARTUP.',
   fields: {
     meta: {
       title: 'Plugins – Root.js',
@@ -1406,10 +1406,10 @@ const PLUGINS: DocCopy = {
       title: 'Plugins',
       body: richtext(
         p(
-          `Plugins hook into the Root.js server and build. They're added to the ${c('plugins')} list in ${c('root.config.ts')}. The CMS itself is a plugin (${c('cmsPlugin()')}), and you can write your own. For every hook, see ${c('Plugin')} in the ${a('/docs/api/root/#blinkk-root-plugin', 'API reference')}.`
+          `Plugins hook into the Root.js server and build pipeline via the ${c('plugins')} array in ${c('root.config.ts')}. The CMS itself is a plugin (${c('cmsPlugin()')}), and you can write your own. For the full list of hooks, see ${c('Plugin')} in the ${a('/docs/api/root/#blinkk-root-plugin', 'API reference')}.`
         ),
         p(
-          `A plugin can also add pages, custom elements and CMS collections to a site by bundling them as a ${a('/docs/plugins/pods/', 'pod')}.`
+          `A plugin can also add pages, custom elements, and CMS collections to a site by bundling them as a ${a('/docs/plugins/pods/', 'pod')}.`
         )
       ),
       sections: [
@@ -1458,6 +1458,56 @@ export function blogRedirectPlugin(): Plugin {
     },
   };
 }`
+            ),
+          ]
+        ),
+        section(
+          'startup-tasks',
+          'Startup tasks',
+          [
+            p(
+              `Plugins can register checks and setup tasks on ${c('startupTasks')} — useful for verifying environment config, warning about outdated dependencies, or running a migration before a build. Read-only checks run in the background when ${c('root dev')} starts so they don't slow you down, while required tasks can block ${c('root build')} if something needs attention first.`
+            ),
+          ],
+          [
+            code(
+              'ts',
+              `
+// @/plugins/env-check.ts
+
+import type {Plugin} from '@blinkk/root';
+
+export function envCheckPlugin(): Plugin {
+  return {
+    name: 'env-check',
+    startupTasks: [
+      {
+        id: 'acme:env-check',
+        description: 'verify required environment variables',
+        kind: 'check',
+        modes: {dev: 'background', build: 'required'},
+        run: async () => {
+          if (!process.env.ACME_API_KEY) {
+            return {
+              status: 'error',
+              message: 'ACME_API_KEY is not set',
+              fixCommand: 'pnpm exec root secrets sync',
+            };
+          }
+          return {status: 'ok'};
+        },
+      },
+    ],
+  };
+}`
+            ),
+            copy(
+              p(
+                `Run ${c('pnpm exec root startup')} to inspect all registered checks and tasks on demand in passive dry-run mode, or pass ${c('--apply')} to execute pending mutating tasks (${c("kind: 'check'")} entries always stay read-only and print their ${c('fixCommand')}). Pass ${c('--strict')} in CI to fail on warnings as well as errors; see ${a('/docs/cli/#root-startup', c('root startup'))} in the CLI reference for every flag.`
+              ),
+              p(
+                `Set ${c('ROOT_SKIP_STARTUP=1')} (or a comma-separated list of task ids) to skip non-required tasks during ${c('dev')}, ${c('build')}, ${c('preview')} and ${c('start')}. Explicit ${c('root startup')} runs ignore ${c('ROOT_SKIP_STARTUP')}.`
+              )
             ),
           ]
         ),

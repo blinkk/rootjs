@@ -17,7 +17,6 @@ import {
 import {
   EnvPushResult,
   getSecretsStatus,
-  isSecretsSyncEnabled,
   KeyStatus,
   pushEnvToSecrets,
   removeSecret,
@@ -27,7 +26,6 @@ import {
 } from '../secrets/secrets.js';
 
 const BAR = dim('┃');
-const DEV_SYNC_TIMEOUT_MS = 10000;
 
 /** Registers the `root secrets …` command group. */
 export function registerSecretsCommands(program: Command) {
@@ -252,7 +250,7 @@ async function secretsSync() {
 async function secretsPull() {
   const rootDir = process.cwd();
   const result = await syncSecrets({rootDir, apply: true, force: true});
-  printSyncSummary(result, {pull: true});
+  printSyncSummary(result);
   failOnSyncErrors(result);
 }
 
@@ -288,30 +286,6 @@ async function secretsStatus() {
   console.log();
 }
 
-/**
- * Runs a blocking secrets sync at the start of `root dev` so managed values are
- * live before the server starts. Never throws and never blocks longer than
- * {@link DEV_SYNC_TIMEOUT_MS}; failures degrade to a notice so dev still starts.
- */
-export async function syncSecretsOnDev(rootDir: string): Promise<void> {
-  if (!(await isSecretsSyncEnabled(rootDir))) {
-    return;
-  }
-  try {
-    const result = await withTimeout(
-      syncSecrets({rootDir, apply: true}),
-      DEV_SYNC_TIMEOUT_MS
-    );
-    printSyncSummary(result, {dev: true});
-  } catch (err: any) {
-    console.log();
-    console.log(
-      `${BAR} ${yellow('secrets:')} sync skipped (${firstLine(err?.message || String(err))})`
-    );
-    console.log();
-  }
-}
-
 function formatStatus(key: KeyStatus): string {
   switch (key.kind) {
     case 'in-sync':
@@ -329,21 +303,7 @@ function formatStatus(key: KeyStatus): string {
   }
 }
 
-function printSyncSummary(
-  result: SyncResult,
-  opts: {dev?: boolean; pull?: boolean} = {}
-) {
-  const notable =
-    result.changed.length > 0 ||
-    result.removed.length > 0 ||
-    result.conflicts.length > 0 ||
-    result.overwritten.length > 0 ||
-    result.errors.length > 0;
-  // During `root dev`, stay quiet unless something noteworthy happened.
-  if (opts.dev && !notable) {
-    return;
-  }
-
+function printSyncSummary(result: SyncResult) {
   const parts: string[] = [];
   if (result.changed.length) {
     parts.push(green(`${result.changed.length} updated`));
@@ -580,24 +540,6 @@ function promptSecret(question: string): Promise<string> {
       resolve(answer.trim());
     });
     muted = true;
-  });
-}
-
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error(`timed out after ${ms}ms`));
-    }, ms);
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (err) => {
-        clearTimeout(timer);
-        reject(err);
-      }
-    );
   });
 }
 

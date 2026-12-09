@@ -35,7 +35,6 @@ import type {Renderer} from '../render/render.js';
 import {dirExists, isDirectory, isJsFile} from '../utils/fsutils.js';
 import {findOpenPort} from '../utils/ports.js';
 import {getSessionCookieSecret} from '../utils/rand.js';
-import {syncSecretsOnDev} from './secrets.js';
 import {runStartupTasks} from './startup/startup-tasks.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -53,6 +52,8 @@ interface DevRequest extends Request {
 export interface DevOptions {
   host?: string;
   version?: string;
+  /** Global `-q, --quiet` flag. */
+  quiet?: boolean;
 }
 
 export async function dev(rootProjectDir?: string, options?: DevOptions) {
@@ -62,22 +63,49 @@ export async function dev(rootProjectDir?: string, options?: DevOptions) {
   const host = options?.host || 'localhost';
   const port = await findOpenPort(defaultPort, defaultPort + 10);
 
-  // Block on a secrets sync (if configured) so managed values are live before
-  // the server starts. Bounded by an internal timeout; never throws.
-  await syncSecretsOnDev(rootDir);
-
-  // Run startup tasks (e.g. the npm version check) without blocking server
-  // startup. Failures are handled internally and never interrupt `root dev`.
-  void runStartupTasks({rootDir, version: options?.version});
+  // Run `preConfig` startup tasks (blocking secrets sync, background npm
+  // version check) before `root.config.ts` loads.
+  await runStartupTasks({
+    command: 'dev',
+    phase: 'preConfig',
+    rootDir,
+    version: options?.version,
+    quiet: options?.quiet,
+  });
 
   let currentServer: http.Server | null = null;
   let currentViteServer: ViteDevServer | null = null;
+  let ranPluginStartup = false;
 
   async function start() {
     const server = await createDevServer({rootDir, port});
     const rootConfig: RootConfig = server.get('rootConfig');
     const viteServer: ViteDevServer = server.get('viteServer');
     currentViteServer = viteServer;
+
+    // Run plugin startup tasks once per dev process (not on `root.config.ts`
+    // hot-restarts). Background tasks do not delay `server.listen()`.
+    if (!ranPluginStartup) {
+      ranPluginStartup = true;
+      await runStartupTasks({
+        command: 'dev',
+        phase: 'startup',
+        rootDir,
+        rootConfig,
+        viteServer,
+        version: options?.version,
+        quiet: options?.quiet,
+      });
+      await runStartupTasks({
+        command: 'dev',
+        phase: 'preRender',
+        rootDir,
+        rootConfig,
+        viteServer,
+        version: options?.version,
+        quiet: options?.quiet,
+      });
+    }
 
     const basePath = rootConfig.base || '';
     const homePagePath = rootConfig.server?.homePagePath || basePath;

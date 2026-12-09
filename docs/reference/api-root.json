@@ -2,7 +2,7 @@
   "packages": [
     {
       "name": "@blinkk/root",
-      "version": "4.4.1",
+      "version": "4.7.0",
       "entryPoints": [
         {
           "importPath": "@blinkk/root",
@@ -103,7 +103,7 @@
             {
               "name": "GetStaticContent",
               "kind": "type",
-              "signature": "type GetStaticContent = (props: any) => Promise<StaticContentResult | string> | StaticContentResult | string;",
+              "signature": "type GetStaticContent = (props: any) => Promise<StaticContentResult | string | Buffer> | StaticContentResult | string | Buffer;",
               "members": [],
               "doc": "The `getStaticContent()` function is a SSG handler function for non-HTML\nroutes, e.g. `routes/sitemap.xml.ts`.\n\nIf the route exports a `getStaticProps()` function, the props returned from\nthat function is passed to `getStaticContent()`. Otherwise a default props\nvalue is passed which includes the `rootConfig` and route param values.",
               "examples": []
@@ -398,6 +398,12 @@
                   "name": "pod",
                   "signature": "pod?: Pod | Pod[] | PodFactory;",
                   "doc": "Registers a pod (a mini root.js site) that gets merged into the parent\nsite at dev/build time. A plugin may return a single pod, an array of\npods, or a factory that receives the rootConfig.",
+                  "examples": []
+                },
+                {
+                  "name": "startupTasks",
+                  "signature": "startupTasks?: StartupTask[];",
+                  "doc": "Startup checks and migrations run by Root.js CLI commands (`dev`, `build`,\n`preview`, `start`, and `root startup`).",
                   "examples": []
                 }
               ],
@@ -998,7 +1004,13 @@
                 {
                   "name": "module",
                   "signature": "module: RouteModule;",
-                  "doc": "The imported route module.",
+                  "doc": "The imported route module. Eagerly populated in production builds and for\nroutes that export `config`. In dev mode (`root dev`), routes without a\n`config` export start as `{}` and are lazily populated via\n`ensureRouteModule(route)` (or `route.loadModule()`) before rendering.",
+                  "examples": []
+                },
+                {
+                  "name": "loadModule",
+                  "signature": "loadModule?: () => Promise<RouteModule>;",
+                  "doc": "Lazy loader for the route module, set in dev mode (`root dev`) to defer\nimporting route modules until they are actually requested. Call\n`ensureRouteModule(route)` from `@blinkk/root/render` (or invoke\n`route.loadModule()` directly) before inspecting `route.module` in custom\ndev middleware.",
                   "examples": []
                 },
                 {
@@ -1173,13 +1185,231 @@
               "examples": []
             },
             {
+              "name": "StartupCommand",
+              "kind": "type",
+              "signature": "type StartupCommand = 'dev' | 'build' | 'preview' | 'start' | 'startup';",
+              "members": [],
+              "doc": "CLI command that can invoke startup tasks.",
+              "examples": []
+            },
+            {
+              "name": "StartupMode",
+              "kind": "type",
+              "signature": "type StartupMode = 'off' | 'background' | 'blocking' | 'required';",
+              "members": [],
+              "doc": "Execution mode for a startup task on a given CLI command:\n- `'off'`: Skipped for this command.\n- `'background'`: Fire-and-forget; never delays startup, errors are swallowed.\n- `'blocking'`: Awaited (bounded by optional `timeoutMs`); errors or timeouts\n  degrade to a warning.\n- `'required'`: Awaited; thrown errors or `status: 'error'` abort the command.",
+              "examples": []
+            },
+            {
+              "name": "StartupPhase",
+              "kind": "type",
+              "signature": "type StartupPhase = 'preConfig' | 'startup' | 'preRender';",
+              "members": [],
+              "doc": "Lifecycle phase in which a startup task runs:\n- `'preConfig'`: Before `root.config.ts` is loaded (built-in CLI tasks only).\n- `'startup'`: After `root.config.ts` is loaded; before Vite builds in\n  `build`, and before listening in server commands.\n- `'preRender'`: Once server modules/schemas are available (after Vite init\n  in `dev`, after the SSR bundle and before SSG in `build`, and after the\n  bundled server is configured in `start`/`preview`).",
+              "examples": []
+            },
+            {
+              "name": "StartupTask",
+              "kind": "interface",
+              "signature": "interface StartupTask",
+              "members": [
+                {
+                  "name": "id",
+                  "signature": "id: string;",
+                  "doc": "Stable namespaced id, e.g. `root:check-version` or `root-cms:security-rules`.",
+                  "examples": []
+                },
+                {
+                  "name": "description",
+                  "signature": "description?: string;",
+                  "doc": "Short human-readable description shown in `root startup` output.",
+                  "examples": []
+                },
+                {
+                  "name": "kind",
+                  "signature": "kind: 'check' | 'task';",
+                  "doc": "- `'check'`: Strictly read-only passive inspection. Never mutates local\n  files or remote state (even under `root startup --apply`).\n- `'task'`: Active/mutating operation (e.g. DB migration, `.env` sync).\n  Must be idempotent and honor `ctx.dryRun`.",
+                  "examples": []
+                },
+                {
+                  "name": "phase",
+                  "signature": "phase?: StartupPhase;",
+                  "doc": "Lifecycle phase in which the task runs. Defaults to `'startup'`.",
+                  "examples": []
+                },
+                {
+                  "name": "modes",
+                  "signature": "modes?: Partial<Record<Exclude<StartupCommand, 'startup'>, StartupMode>>;",
+                  "doc": "Execution mode per CLI command.\nDefaults for `kind: 'check'`: `{dev: 'background', build: 'off', preview: 'off', start: 'off'}`.\nTasks with `kind: 'task'` default to `'off'` for every command and must\nexplicitly opt in.",
+                  "examples": []
+                },
+                {
+                  "name": "timeoutMs",
+                  "signature": "timeoutMs?: number;",
+                  "doc": "Optional timeout (in milliseconds) for the task's `run()` call across all\nmodes. When exceeded, `ctx.signal` is aborted; in `blocking` mode the\ntimeout degrades to a warning, while in `required` mode it fails the\ncommand.",
+                  "examples": []
+                },
+                {
+                  "name": "cache",
+                  "signature": "cache?: StartupTaskCacheConfig;",
+                  "doc": "Optional local cache/throttle config so verified tasks skip I/O on subsequent boots.",
+                  "examples": []
+                },
+                {
+                  "name": "enabled",
+                  "signature": "enabled?: (ctx: StartupTaskContext) => boolean | Promise<boolean>;",
+                  "doc": "Optional predicate evaluated before cache/throttle checks. Returning false\nskips the task without touching its cache entry.",
+                  "examples": []
+                },
+                {
+                  "name": "run",
+                  "signature": "run: (ctx: StartupTaskContext) => Promise<StartupTaskResult | void>;",
+                  "doc": "Task logic.",
+                  "examples": []
+                }
+              ],
+              "doc": "Declarative startup check or migration registered by `@blinkk/root` or a\nplugin via `Plugin.startupTasks`.",
+              "examples": []
+            },
+            {
+              "name": "StartupTaskCacheConfig",
+              "kind": "interface",
+              "signature": "interface StartupTaskCacheConfig",
+              "members": [
+                {
+                  "name": "scope",
+                  "signature": "scope: 'user' | 'project';",
+                  "doc": "Where cache state is stored:\n- `'user'`: `~/.root/startup-tasks.json`\n- `'project'`: `<rootDir>/node_modules/.cache/root/startup-tasks.json`",
+                  "examples": []
+                },
+                {
+                  "name": "ttlMs",
+                  "signature": "ttlMs?: number;",
+                  "doc": "Minimum interval (in milliseconds) between runs.",
+                  "examples": []
+                },
+                {
+                  "name": "versionKey",
+                  "signature": "versionKey?: (ctx: StartupTaskContext) => string | null;",
+                  "doc": "Version or fingerprint key (e.g. `${projectId}:v3`). Once a run completes\nwith status `'ok'` or `'changed'` for this key, subsequent runs are skipped\nuntil the key changes.",
+                  "examples": []
+                }
+              ],
+              "doc": "Declarative local cache/throttle configuration for a startup task.",
+              "examples": []
+            },
+            {
+              "name": "StartupTaskContext",
+              "kind": "interface",
+              "signature": "interface StartupTaskContext",
+              "members": [
+                {
+                  "name": "command",
+                  "signature": "command: StartupCommand;",
+                  "doc": "CLI command that triggered the startup phase.",
+                  "examples": []
+                },
+                {
+                  "name": "rootDir",
+                  "signature": "rootDir: string;",
+                  "doc": "Absolute path to the root project directory.",
+                  "examples": []
+                },
+                {
+                  "name": "rootConfig",
+                  "signature": "rootConfig?: RootConfig;",
+                  "doc": "Resolved Root.js config (available in `startup` and `preRender` phases).",
+                  "examples": []
+                },
+                {
+                  "name": "viteServer",
+                  "signature": "viteServer?: ViteDevServer;",
+                  "doc": "Active Vite dev server (available in `dev` during `startup` / `preRender`).",
+                  "examples": []
+                },
+                {
+                  "name": "version",
+                  "signature": "version?: string;",
+                  "doc": "Currently installed version of the `@blinkk/root` package.",
+                  "examples": []
+                },
+                {
+                  "name": "quiet",
+                  "signature": "quiet: boolean;",
+                  "doc": "True when `-q, --quiet` is enabled.",
+                  "examples": []
+                },
+                {
+                  "name": "dryRun",
+                  "signature": "dryRun: boolean;",
+                  "doc": "True when invoked in passive inspection mode (e.g. `root startup` without\n`--apply`). Mutating tasks (`kind: 'task'`) must honor this and report\npending work as `'warn'` without mutating state.",
+                  "examples": []
+                },
+                {
+                  "name": "signal",
+                  "signature": "signal?: AbortSignal;",
+                  "doc": "Abort signal provided when `timeoutMs` is configured on the task. Aborted\nif the task exceeds its deadline so in-flight work can stop cleanly.",
+                  "examples": []
+                }
+              ],
+              "doc": "Runtime context passed to startup task predicates and runners.",
+              "examples": []
+            },
+            {
+              "name": "StartupTaskResult",
+              "kind": "interface",
+              "signature": "interface StartupTaskResult",
+              "members": [
+                {
+                  "name": "status",
+                  "signature": "status: StartupTaskStatus;",
+                  "doc": "Outcome of running the task.",
+                  "examples": []
+                },
+                {
+                  "name": "message",
+                  "signature": "message?: string;",
+                  "doc": "Short one-line summary (omitted in normal `dev`/`build` output when `'ok'`).",
+                  "examples": []
+                },
+                {
+                  "name": "details",
+                  "signature": "details?: string[];",
+                  "doc": "Optional multi-line details printed below the summary.",
+                  "examples": []
+                },
+                {
+                  "name": "fixCommand",
+                  "signature": "fixCommand?: string;",
+                  "doc": "Actionable CLI command to resolve a warning or error.",
+                  "examples": []
+                },
+                {
+                  "name": "skipCache",
+                  "signature": "skipCache?: boolean;",
+                  "doc": "When true, skips updating the local throttle/version cache.",
+                  "examples": []
+                }
+              ],
+              "doc": "Structured outcome returned by a startup task's `run()` function.",
+              "examples": []
+            },
+            {
+              "name": "StartupTaskStatus",
+              "kind": "type",
+              "signature": "type StartupTaskStatus = 'ok' | 'changed' | 'warn' | 'error' | 'skipped';",
+              "members": [],
+              "doc": "Status returned by a startup task run.",
+              "examples": []
+            },
+            {
               "name": "StaticContentResult",
               "kind": "interface",
               "signature": "interface StaticContentResult",
               "members": [
                 {
                   "name": "body",
-                  "signature": "body: string;",
+                  "signature": "body: string | Buffer;",
                   "doc": "",
                   "examples": []
                 },
@@ -1329,7 +1559,7 @@
             {
               "name": "build",
               "kind": "function",
-              "signature": "function build(rootProjectDir?: string, options?: BuildOptions): Promise<void>;",
+              "signature": "function build(...args: Parameters<BuildModule['build']>): Promise<void>;",
               "members": [],
               "doc": "",
               "examples": []
@@ -1380,6 +1610,12 @@
                   "signature": "quiet?: boolean;",
                   "doc": "Global `-q, --quiet` flag; equivalent to `log: 'quiet'`.",
                   "examples": []
+                },
+                {
+                  "name": "version",
+                  "signature": "version?: string;",
+                  "doc": "Currently installed version of `@blinkk/root`.",
+                  "examples": []
                 }
               ],
               "doc": "",
@@ -1403,7 +1639,7 @@
             {
               "name": "createDevServer",
               "kind": "function",
-              "signature": "function createDevServer(options?: {\n    rootDir?: string;\n    port?: number;\n}): Promise<Server>;",
+              "signature": "function createDevServer(...args: Parameters<DevModule['createDevServer']>): Promise<import(\"../core/types.js\").Server>;",
               "members": [],
               "doc": "",
               "examples": []
@@ -1411,7 +1647,7 @@
             {
               "name": "createPackage",
               "kind": "function",
-              "signature": "function createPackage(rootProjectDir?: string, options?: CreatePackageOptions): Promise<void>;",
+              "signature": "function createPackage(...args: Parameters<CreatePackageModule['createPackage']>): Promise<void>;",
               "members": [],
               "doc": "",
               "examples": []
@@ -1419,7 +1655,7 @@
             {
               "name": "createPreviewServer",
               "kind": "function",
-              "signature": "function createPreviewServer(options: {\n    rootDir: string;\n}): Promise<Server>;",
+              "signature": "function createPreviewServer(...args: Parameters<PreviewModule['createPreviewServer']>): Promise<import(\"../core/types.js\").Server>;",
               "members": [],
               "doc": "",
               "examples": []
@@ -1427,7 +1663,7 @@
             {
               "name": "createProdServer",
               "kind": "function",
-              "signature": "function createProdServer(options: {\n    rootDir: string;\n}): Promise<Server>;",
+              "signature": "function createProdServer(...args: Parameters<StartModule['createProdServer']>): Promise<import(\"../core/types.js\").Server>;",
               "members": [],
               "doc": "",
               "examples": []
@@ -1435,7 +1671,7 @@
             {
               "name": "dev",
               "kind": "function",
-              "signature": "function dev(rootProjectDir?: string, options?: DevOptions): Promise<void>;",
+              "signature": "function dev(...args: Parameters<DevModule['dev']>): Promise<void>;",
               "members": [],
               "doc": "",
               "examples": []
@@ -1443,7 +1679,7 @@
             {
               "name": "preview",
               "kind": "function",
-              "signature": "function preview(rootProjectDir?: string, options?: PreviewOptions): Promise<void>;",
+              "signature": "function preview(...args: Parameters<PreviewModule['preview']>): Promise<void>;",
               "members": [],
               "doc": "",
               "examples": []
@@ -1451,7 +1687,15 @@
             {
               "name": "start",
               "kind": "function",
-              "signature": "function start(rootProjectDir?: string, options?: StartOptions): Promise<void>;",
+              "signature": "function start(...args: Parameters<StartModule['start']>): Promise<void>;",
+              "members": [],
+              "doc": "",
+              "examples": []
+            },
+            {
+              "name": "startup",
+              "kind": "function",
+              "signature": "function startup(...args: Parameters<StartupModule['startup']>): Promise<import(\"./startup/startup-tasks.js\").StartupTaskRunReport[]>;",
               "members": [],
               "doc": "",
               "examples": []
@@ -4300,11 +4544,11 @@
                 {
                   "name": "command",
                   "signature": "command: string;",
-                  "doc": "",
+                  "doc": "CLI command name (e.g. \"build\", \"dev\", \"start\", \"preview\").",
                   "examples": []
                 }
               ],
-              "doc": "",
+              "doc": "Options passed when loading a Root.js config file.",
               "examples": []
             },
             {
@@ -4345,15 +4589,42 @@
             {
               "name": "flattenPackageDepsFromMonorepo",
               "kind": "function",
-              "signature": "function flattenPackageDepsFromMonorepo(rootDir: string, options?: {\n    ignore?: Set<string>;\n}): Record<string, string>;",
+              "signature": "function flattenPackageDepsFromMonorepo(rootDir: string, options?: FlattenPackageDepsOptions): Record<string, string>;",
               "members": [],
               "doc": "Flattens package.json deps from the root project dir, taking into account any\ndeps from the monorepo root as well as any `workspace:` deps from within the\nmonorepo.",
               "examples": []
             },
             {
+              "name": "FlattenPackageDepsOptions",
+              "kind": "interface",
+              "signature": "interface FlattenPackageDepsOptions",
+              "members": [
+                {
+                  "name": "ignore",
+                  "signature": "ignore?: Set<string>;",
+                  "doc": "Workspace package names already visited during recursion.",
+                  "examples": []
+                },
+                {
+                  "name": "monorepoDeps",
+                  "signature": "monorepoDeps?: Record<string, string>;",
+                  "doc": "Cached top-level monorepo dependencies.",
+                  "examples": []
+                },
+                {
+                  "name": "workspacePackages",
+                  "signature": "workspacePackages?: Record<string, WorkspacePackage>;",
+                  "doc": "Cached map of monorepo workspace packages.",
+                  "examples": []
+                }
+              ],
+              "doc": "",
+              "examples": []
+            },
+            {
               "name": "getMonorepoPackageDeps",
               "kind": "function",
-              "signature": "function getMonorepoPackageDeps(rootDir: string): Record<string, string>;",
+              "signature": "function getMonorepoPackageDeps(rootDir: string, monorepoRoot?: string): Record<string, string>;",
               "members": [],
               "doc": "Returns the top-level monorepo package's deps, if any.",
               "examples": []
@@ -4546,11 +4817,40 @@
               "examples": []
             },
             {
+              "name": "StartupCacheEntry",
+              "kind": "interface",
+              "signature": "interface StartupCacheEntry",
+              "members": [
+                {
+                  "name": "lastRun",
+                  "signature": "lastRun?: number;",
+                  "doc": "Timestamp (ms since epoch) of the last run attempt.",
+                  "examples": []
+                },
+                {
+                  "name": "versionKey",
+                  "signature": "versionKey?: string;",
+                  "doc": "Version/fingerprint key that last completed successfully.",
+                  "examples": []
+                }
+              ],
+              "doc": "Persisted cache metadata for a single startup task.",
+              "examples": []
+            },
+            {
               "name": "viteSsrLoadModule",
               "kind": "function",
               "signature": "function viteSsrLoadModule<T = Record<string, any>>(rootConfig: RootConfig, file: string): Promise<T>;",
               "members": [],
               "doc": "Shortcut `viteServer.ssrLoadModule()` without starting an actual dev server.",
+              "examples": []
+            },
+            {
+              "name": "writeStartupProjectCache",
+              "kind": "function",
+              "signature": "function writeStartupProjectCache(rootDir: string, taskId: string, entry: StartupCacheEntry): Promise<void>;",
+              "members": [],
+              "doc": "Stamps a task's entry in the project startup cache\n(`<rootDir>/node_modules/.cache/root/startup-tasks.json`). Useful for\nremediation CLIs (e.g. `update-firebase-security-rules`) so subsequent boots\nimmediately recognize the project as up to date.",
               "examples": []
             }
           ]
@@ -4559,6 +4859,14 @@
           "importPath": "@blinkk/root/render",
           "doc": "",
           "exports": [
+            {
+              "name": "ensureRouteModule",
+              "kind": "function",
+              "signature": "function ensureRouteModule(route: Route): Promise<RouteModule>;",
+              "members": [],
+              "doc": "Ensures a route's module is loaded, invoking its lazy `loadModule` loader if\npresent and updating `route.module`. The loader is retained so Vite SSR HMR\nupdates are picked up on subsequent requests even when a `Router` instance is\nreused across requests.",
+              "examples": []
+            },
             {
               "name": "Renderer",
               "kind": "class",

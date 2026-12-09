@@ -119,4 +119,23 @@ describe('cmsPlugin build schema emission', () => {
       /collection schemas were not emitted during the server build/
     );
   });
+
+  it('registers security-rules and v1-translations-migration startup tasks', () => {
+    const plugin = createTestPlugin();
+    const tasks = plugin.startupTasks || [];
+    const securityRules = tasks.find((t) => t.id === 'root-cms:security-rules');
+    const migrations = tasks.find(
+      (t) => t.id === 'root-cms:v1-translations-migration'
+    );
+    expect(securityRules).toMatchObject({
+      kind: 'check',
+      phase: 'startup',
+      modes: {dev: 'background'},
+    });
+    expect(migrations).toMatchObject({
+      kind: 'task',
+      phase: 'preRender',
+      modes: {dev: 'background', build: 'required'},
+    });
+  });
 });

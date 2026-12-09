@@ -10,6 +10,7 @@ type DevModule = typeof import('./dev.js');
 type GaeDeployModule = typeof import('./gae-deploy.js');
 type PreviewModule = typeof import('./preview.js');
 type StartModule = typeof import('./start.js');
+type StartupModule = typeof import('./startup.js');
 
 async function build(...args: Parameters<BuildModule['build']>) {
   const mod = await import('./build.js');
@@ -69,6 +70,11 @@ async function createProdServer(
   return mod.createProdServer(...args);
 }
 
+async function startup(...args: Parameters<StartupModule['startup']>) {
+  const mod = await import('./startup.js');
+  return mod.startup(...args);
+}
+
 class CliRunner {
   private name: string;
   private version: string;
@@ -82,8 +88,8 @@ class CliRunner {
     const program = new Command('root');
     program.version(this.version);
     program.option('-q, --quiet', 'quiet');
-    program.hook('preAction', (cmd) => {
-      if (!cmd.opts().quiet) {
+    program.hook('preAction', (cmd, actionCmd) => {
+      if (!cmd.opts().quiet && !actionCmd.opts().json) {
         console.log(
           `🥕 ${bgGreen(black(` ${this.name} `))} v${this.version}\n`
         );
@@ -118,8 +124,11 @@ class CliRunner {
           'build log output: "progress" (default) shows a progress indicator and a final summary, "verbose" prints one line per output file, "quiet" prints only the final summary'
         ).choices(['progress', 'verbose', 'quiet'])
       )
-      .action((rootProjectDir, options, cmd) =>
-        build(rootProjectDir, cmd.optsWithGlobals())
+      .action((rootProjectDir, _options, cmd) =>
+        build(rootProjectDir, {
+          ...cmd.optsWithGlobals(),
+          version: this.version,
+        })
       );
     program
       .command('codegen [type] [name]')
@@ -150,10 +159,12 @@ class CliRunner {
         '--host <host>',
         'network address the server should listen on, e.g. 127.0.0.1'
       )
-      .action((rootProjectDir, options) => {
-        options.version = this.version;
-        dev(rootProjectDir, options);
-      });
+      .action((rootProjectDir, _options, cmd) =>
+        dev(rootProjectDir, {
+          ...cmd.optsWithGlobals(),
+          version: this.version,
+        })
+      );
     program
       .command('gae-deploy <appdir>')
       .description(
@@ -182,7 +193,12 @@ class CliRunner {
         '--host <host>',
         'network address the server should listen on, e.g. 127.0.0.1'
       )
-      .action(preview);
+      .action((rootProjectDir, _options, cmd) =>
+        preview(rootProjectDir, {
+          ...cmd.optsWithGlobals(),
+          version: this.version,
+        })
+      );
     program
       .command('start [path]')
       .description('starts the server in production mode')
@@ -190,7 +206,34 @@ class CliRunner {
         '--host <host>',
         'network address the server should listen on, e.g. 127.0.0.1'
       )
-      .action(start);
+      .action((rootProjectDir, _options, cmd) =>
+        start(rootProjectDir, {
+          ...cmd.optsWithGlobals(),
+          version: this.version,
+        })
+      );
+    program
+      .command('startup [path]')
+      .description(
+        'runs registered startup checks and tasks (dry-run by default; pass --apply to execute pending tasks)'
+      )
+      .option(
+        '--apply',
+        'execute pending mutating tasks (passive checks remain read-only)'
+      )
+      .option(
+        '--strict',
+        'exit non-zero if any check or task reports a warning'
+      )
+      .option('--only <ids>', 'comma-separated list of task ids to run')
+      .option('--force', 'bypass local throttle and version caches')
+      .option('--json', 'output results as JSON')
+      .action((rootProjectDir, _options, cmd) =>
+        startup(rootProjectDir, {
+          ...cmd.optsWithGlobals(),
+          version: this.version,
+        })
+      );
     registerSecretsCommands(program);
     await program.parseAsync(argv);
   }
@@ -214,5 +257,6 @@ export {
   createPreviewServer,
   start,
   createProdServer,
+  startup,
 };
 export type {BuildOptions};

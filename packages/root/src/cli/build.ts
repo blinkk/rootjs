@@ -37,6 +37,7 @@ import {
   parseBuildLogMode,
 } from './build-progress.js';
 import {BuildPageError, BuildWorkerPool} from './build-worker-pool.js';
+import {runStartupTasks} from './startup/startup-tasks.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -61,6 +62,8 @@ export interface BuildOptions {
   log?: string;
   /** Global `-q, --quiet` flag; equivalent to `log: 'quiet'`. */
   quiet?: boolean;
+  /** Currently installed version of `@blinkk/root`. */
+  version?: string;
 }
 
 /** Active log mode for the current build. */
@@ -72,7 +75,30 @@ export async function build(rootProjectDir?: string, options?: BuildOptions) {
   activeLogMode = options?.quiet ? 'quiet' : parseBuildLogMode(options?.log);
 
   const rootDir = path.resolve(rootProjectDir || process.cwd());
+  const quiet = activeLogMode === 'quiet';
+
+  // Run `preConfig` startup tasks before `root.config.ts` loads.
+  await runStartupTasks({
+    command: 'build',
+    phase: 'preConfig',
+    rootDir,
+    version: options?.version,
+    quiet,
+  });
+
   const rootConfig = await loadRootConfig(rootDir, {command: 'build'});
+
+  // Run plugin `startup` tasks before starting the Vite builds so required
+  // compatibility checks fail fast.
+  await runStartupTasks({
+    command: 'build',
+    phase: 'startup',
+    rootDir,
+    rootConfig,
+    version: options?.version,
+    quiet,
+  });
+
   const distDir = path.join(rootDir, 'dist');
   const ssrOnly = options?.ssrOnly || false;
 
@@ -219,6 +245,18 @@ export async function build(rootProjectDir?: string, options?: BuildOptions) {
           target: 'node',
           noExternal: ['@blinkk/root', /^virtual:/, ...noExternal],
         },
+      });
+
+      // Run `preRender` startup tasks now that the SSR bundle and any plugin
+      // build artifacts (e.g. `dist/collections/*.schema.json`) are written,
+      // before running the remaining builds and SSG rendering.
+      await runStartupTasks({
+        command: 'build',
+        phase: 'preRender',
+        rootDir,
+        rootConfig,
+        version: options?.version,
+        quiet,
       });
 
       // Pre-render CSS deps from /routes/. Route JS chunks are discarded after
