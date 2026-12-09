@@ -1,3 +1,4 @@
+// @vitest-environment node
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -545,6 +546,23 @@ describe('root-cms setup', () => {
       `gcloud storage buckets remove-iam-policy-binding gs://${PROJECT}.firebasestorage.app --member=allUsers --role=roles/storage.objectViewer`,
     ]);
     expect(state.todo).toEqual([]);
+
+    // Stamps the project startup cache so dev startup skips re-checking.
+    const cache = JSON.parse(
+      await fs.promises.readFile(
+        path.join(
+          rootDir,
+          'node_modules',
+          '.cache',
+          'root',
+          'startup-tasks.json'
+        ),
+        'utf8'
+      )
+    );
+    expect(cache.tasks['root-cms:gcs-bucket-permissions']).toEqual({
+      versionKey: `${PROJECT}.firebasestorage.app:v1`,
+    });
   });
 
   it('leaves objectViewer untouched and adds a todo when switch is declined', async () => {
