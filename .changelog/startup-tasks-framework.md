@@ -1,4 +1,5 @@
 ---
+bump: minor
 packages: [root, root-cms]
 pr: 1699
 ---
