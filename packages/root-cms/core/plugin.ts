@@ -45,6 +45,11 @@ import {
   isDevSharedAuthEnabled,
   setDevAuthCookie,
 } from './dev-session.js';
+import {
+  GCS_BUCKET_PERMISSIONS_STARTUP_TASK_ID,
+  getGcsBucketPermissionsVersionKey,
+  normalizeGcsBucketNames,
+} from './gcs-permissions.js';
 import {registerPrototypesApi} from './prototypes-api.js';
 import {type CMSNotificationService} from './services-notifications.js';
 import {sse, SSEBroadcastFn} from './sse.js';
@@ -318,6 +323,26 @@ export function isPlaceholderFirebaseProject(
 ): boolean {
   const projectId = firebaseConfig?.projectId;
   return typeof projectId === 'string' && projectId.startsWith('YOUR_');
+}
+
+/**
+ * Collects normalized GCS bucket names configured on this CMS plugin (and any
+ * sibling `root-cms` plugins on `rootConfig`).
+ */
+function getConfiguredGcsBuckets(
+  options: CMSPluginOptions,
+  rootConfig?: RootConfig
+): string[] {
+  const buckets: Array<string | undefined> = [
+    options.firebaseConfig?.storageBucket,
+  ];
+  for (const plugin of rootConfig?.plugins || []) {
+    if (plugin.name === 'root-cms') {
+      const config = (plugin as CMSPlugin).getConfig?.();
+      buckets.push(config?.firebaseConfig?.storageBucket);
+    }
+  }
+  return normalizeGcsBucketNames(buckets);
 }
 
 function logGcloudReauthHint() {
@@ -1560,6 +1585,35 @@ export function cmsPlugin(options: CMSPluginOptions): CMSPlugin {
             message:
               status.error || 'could not verify Firestore security rules',
           };
+        },
+      },
+      {
+        id: GCS_BUCKET_PERMISSIONS_STARTUP_TASK_ID,
+        description: 'verify GCS buckets do not allow public object listing',
+        kind: 'check',
+        phase: 'startup',
+        modes: {
+          dev: 'background',
+        },
+        timeoutMs: 5000,
+        cache: {
+          scope: 'project',
+          versionKey: (ctx) =>
+            getGcsBucketPermissionsVersionKey(
+              getConfiguredGcsBuckets(options, ctx.rootConfig)
+            ),
+        },
+        enabled: (ctx) =>
+          !process.env.FIRESTORE_EMULATOR_HOST &&
+          !process.env.FIREBASE_STORAGE_EMULATOR_HOST &&
+          !process.env.STORAGE_EMULATOR_HOST &&
+          !isPlaceholderFirebaseProject(options.firebaseConfig) &&
+          getConfiguredGcsBuckets(options, ctx.rootConfig).length > 0,
+        run: async (ctx) => {
+          const buckets = getConfiguredGcsBuckets(options, ctx.rootConfig);
+          const {checkGcsBucketsPermissions} =
+            await import('./gcs-permissions.js');
+          return checkGcsBucketsPermissions(buckets, {signal: ctx.signal});
         },
       },
       {

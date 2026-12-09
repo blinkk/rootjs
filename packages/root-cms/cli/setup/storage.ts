@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {writeCachedGcsBucketPermissions} from '../../core/gcs-permissions.js';
 import {STORAGE_RULES, mergeStorageRules} from '../../core/security.js';
 import {mutate, reuse, SetupContext} from './context.js';
 import {gcloudJson, isGcpError} from './gcp.js';
@@ -128,6 +129,9 @@ async function setupPublicRead(ctx: SetupContext, bucket: string) {
   );
   if (hasLegacyReader && !hasObjectViewer) {
     reuse(ctx, 'Public read access for uploads');
+    if (!ctx.dryRun) {
+      await writeCachedGcsBucketPermissions(ctx.rootDir, [bucket]);
+    }
     return;
   }
   if (hasObjectViewer) {
@@ -173,6 +177,9 @@ async function setupPublicRead(ctx: SetupContext, bucket: string) {
             '--role=roles/storage.objectViewer',
           ])
       );
+      if (!ctx.dryRun) {
+        await writeCachedGcsBucketPermissions(ctx.rootDir, [bucket]);
+      }
     } catch (err: any) {
       ctx.log.warn(
         `Could not update public access on gs://${bucket}: ${err.message}`
@@ -207,6 +214,9 @@ async function setupPublicRead(ctx: SetupContext, bucket: string) {
         '--role=roles/storage.legacyObjectReader',
       ])
     );
+    if (!ctx.dryRun) {
+      await writeCachedGcsBucketPermissions(ctx.rootDir, [bucket]);
+    }
   } catch (err: any) {
     // Organizations often enforce public access prevention.
     ctx.log.warn(`Could not make the bucket public: ${err.message}`);
