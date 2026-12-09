@@ -123,6 +123,7 @@ function emptyProject(): FakeGcp {
     .on('gcloud storage buckets update', '')
     .on('gcloud storage buckets get-iam-policy', '{"bindings":[]}')
     .on('gcloud storage buckets add-iam-policy-binding', '')
+    .on('gcloud storage buckets remove-iam-policy-binding', '')
     .on('gcloud projects get-iam-policy', '{"bindings":[]}')
     .on('gcloud projects add-iam-policy-binding', '')
     .on('gcloud iam roles describe', notFound)
@@ -191,7 +192,9 @@ function finishedProject(site = 'www'): FakeGcp {
     .on(
       'gcloud storage buckets get-iam-policy',
       JSON.stringify({
-        bindings: [{role: 'roles/storage.objectViewer', members: ['allUsers']}],
+        bindings: [
+          {role: 'roles/storage.legacyObjectReader', members: ['allUsers']},
+        ],
       })
     )
     .on(
@@ -286,7 +289,7 @@ describe('root-cms setup', () => {
         /^gcloud storage buckets update gs:\/\/acme-cms\.firebasestorage\.app --cors-file=/
       ),
       expect.stringContaining(
-        '--member=allUsers --role=roles/storage.objectViewer'
+        '--member=allUsers --role=roles/storage.legacyObjectReader'
       ),
       expect.stringMatching(/^gcloud iam roles create rootCmsServer/),
       expect.stringMatching(/^gcloud iam service-accounts create root-www/),
@@ -521,5 +524,45 @@ describe('root-cms setup', () => {
     expect(gcp.mutations).toContain(
       `gcloud auth application-default set-quota-project ${PROJECT}`
     );
+  });
+
+  it('switches public bucket access from objectViewer to legacyObjectReader', async () => {
+    const gcp = finishedProject('www').on(
+      'gcloud storage buckets get-iam-policy',
+      JSON.stringify({
+        bindings: [{role: 'roles/storage.objectViewer', members: ['allUsers']}],
+      })
+    );
+    gcp.adcQuotaProject = PROJECT;
+    const {state} = await run(gcp, new FakePrompter({'Site id': 'www'}), {
+      project: PROJECT,
+    });
+    const iamMutations = gcp.mutations.filter((m) =>
+      m.includes('iam-policy-binding')
+    );
+    expect(iamMutations).toEqual([
+      `gcloud storage buckets add-iam-policy-binding gs://${PROJECT}.firebasestorage.app --member=allUsers --role=roles/storage.legacyObjectReader`,
+      `gcloud storage buckets remove-iam-policy-binding gs://${PROJECT}.firebasestorage.app --member=allUsers --role=roles/storage.objectViewer`,
+    ]);
+    expect(state.todo).toEqual([]);
+  });
+
+  it('leaves objectViewer untouched and adds a todo when switch is declined', async () => {
+    const gcp = finishedProject('www').on(
+      'gcloud storage buckets get-iam-policy',
+      JSON.stringify({
+        bindings: [{role: 'roles/storage.objectViewer', members: ['allUsers']}],
+      })
+    );
+    gcp.adcQuotaProject = PROJECT;
+    const prompt = new FakePrompter({
+      'Site id': 'www',
+      'prevent object listing': false,
+    });
+    const {state} = await run(gcp, prompt, {project: PROJECT});
+    expect(
+      gcp.mutations.filter((m) => m.includes('iam-policy-binding'))
+    ).toEqual([]);
+    expect(state.todo.join('\n')).toContain('roles/storage.legacyObjectReader');
   });
 });

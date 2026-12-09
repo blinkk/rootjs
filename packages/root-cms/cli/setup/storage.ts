@@ -102,7 +102,9 @@ export async function setupStorage(ctx: SetupContext, options: {gci: boolean}) {
 
 /**
  * CMS file and image fields link to `https://storage.googleapis.com/...`, so
- * uploads need to be publicly readable.
+ * uploads need to be publicly readable. Uses `roles/storage.legacyObjectReader`
+ * instead of `roles/storage.objectViewer` so files can be fetched by URL
+ * without allowing callers to list objects in the bucket.
  */
 async function setupPublicRead(ctx: SetupContext, bucket: string) {
   const policy =
@@ -114,8 +116,71 @@ async function setupPublicRead(ctx: SetupContext, bucket: string) {
           'get-iam-policy',
           `gs://${bucket}`,
         ]);
-  if (hasBinding(policy, 'roles/storage.objectViewer', 'allUsers')) {
+  const hasLegacyReader = hasBinding(
+    policy,
+    'roles/storage.legacyObjectReader',
+    'allUsers'
+  );
+  const hasObjectViewer = hasBinding(
+    policy,
+    'roles/storage.objectViewer',
+    'allUsers'
+  );
+  if (hasLegacyReader && !hasObjectViewer) {
     reuse(ctx, 'Public read access for uploads');
+    return;
+  }
+  if (hasObjectViewer) {
+    ctx.log.warn(
+      `gs://${bucket} grants roles/storage.objectViewer to allUsers, which allows anyone to list all files in the bucket.`
+    );
+    const ok = await ctx.prompt.confirm(
+      `Switch gs://${bucket} public access to roles/storage.legacyObjectReader to prevent object listing?`,
+      true
+    );
+    if (!ok) {
+      ctx.state.todo.push(
+        `Replace roles/storage.objectViewer with roles/storage.legacyObjectReader for allUsers on gs://${bucket} to prevent object listing.`
+      );
+      return;
+    }
+    try {
+      if (!hasLegacyReader) {
+        await mutate(
+          ctx,
+          `grant roles/storage.legacyObjectReader to allUsers on gs://${bucket}`,
+          () =>
+            ctx.gcp.gcloud([
+              'storage',
+              'buckets',
+              'add-iam-policy-binding',
+              `gs://${bucket}`,
+              '--member=allUsers',
+              '--role=roles/storage.legacyObjectReader',
+            ])
+        );
+      }
+      await mutate(
+        ctx,
+        `remove roles/storage.objectViewer from allUsers on gs://${bucket}`,
+        () =>
+          ctx.gcp.gcloud([
+            'storage',
+            'buckets',
+            'remove-iam-policy-binding',
+            `gs://${bucket}`,
+            '--member=allUsers',
+            '--role=roles/storage.objectViewer',
+          ])
+      );
+    } catch (err: any) {
+      ctx.log.warn(
+        `Could not update public access on gs://${bucket}: ${err.message}`
+      );
+      ctx.state.todo.push(
+        `Replace roles/storage.objectViewer with roles/storage.legacyObjectReader for allUsers on gs://${bucket} to prevent object listing.`
+      );
+    }
     return;
   }
   ctx.log.info(
@@ -139,7 +204,7 @@ async function setupPublicRead(ctx: SetupContext, bucket: string) {
         'add-iam-policy-binding',
         `gs://${bucket}`,
         '--member=allUsers',
-        '--role=roles/storage.objectViewer',
+        '--role=roles/storage.legacyObjectReader',
       ])
     );
   } catch (err: any) {
