@@ -1,6 +1,7 @@
 import {RootRedirectConfig} from '../core/config.js';
 import {NextFunction, Request, Response} from '../core/types.js';
 import {RouteTrie} from '../render/route-trie.js';
+import {replaceParams} from '../utils/url-path-params.js';
 
 /** Matches `[key]`, `[...key]` and `[[...key]]` placeholders in a URL path. */
 const PARAM_REGEX = /\[\[?(\.\.\.)?([\w\-_]*)\]?\]/g;
@@ -67,27 +68,6 @@ function verifyRedirectConfig(redirect: RootRedirectConfig) {
  */
 function getParamNames(urlPathFormat: string): string[] {
   return Array.from(urlPathFormat.matchAll(PARAM_REGEX), (match) => match[2]);
-}
-
-/**
- * Replaces placeholders in a URL path format string with actual values.
- *
- * @param urlPathFormat The URL path format string containing parameter placeholders in the format `[key]` or `[...key]`.
- * @param params A map of parameter names to their corresponding values.
- * @returns The URL path with all parameter placeholders replaced by their corresponding values.
- */
-function replaceParams(urlPathFormat: string, params: Record<string, string>) {
-  const urlPath = urlPathFormat.replaceAll(
-    PARAM_REGEX,
-    (match: string, _wildcard: string, key: string) => {
-      const val = params[key];
-      if (!val) {
-        throw new Error(`unreplaced param ${match} in url: ${urlPathFormat}`);
-      }
-      return val;
-    }
-  );
-  return urlPath;
 }
 
 /**
