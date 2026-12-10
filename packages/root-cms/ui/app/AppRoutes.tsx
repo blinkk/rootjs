@@ -156,6 +156,13 @@ const TranslationsPage = lazyRoute(() =>
     (m) => m.TranslationsPage
   )
 );
+const VersionPreviewPage = lazyRoute(
+  () =>
+    import('../features/snapshots/pages/VersionPreviewPage/VersionPreviewPage.js').then(
+      (m) => m.VersionPreviewPage
+    ),
+  {frame: false}
+);
 
 /**
  * Whether the CMS is running on the dev server (`root dev`), which enables
@@ -212,6 +219,7 @@ function getRoutes(): AppRoute[] {
     {path: '/cms/data/:id/edit', component: EditDataSourcePage},
     {path: '/cms/logs', component: LogsPage},
     {path: '/cms/logs/errors', component: ErrorLogsPage},
+    {path: '/cms/preview', component: VersionPreviewPage},
     {path: '/cms/prototypes', component: PrototypesPage},
     {path: '/cms/prototypes/:boardId', component: PrototypeBoardPage},
     {path: '/cms/releases', component: ReleasesPage},

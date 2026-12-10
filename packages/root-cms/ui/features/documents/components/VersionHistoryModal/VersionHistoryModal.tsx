@@ -9,7 +9,6 @@ import {
 import {QueryDocumentSnapshot} from 'firebase/firestore';
 import {useEffect, useRef, useState} from 'preact/hooks';
 import {getSnapshotImageUrl} from '../../../../../shared/snapshots.js';
-import {lazyComponent} from '../../../../app/lazy-component.js';
 import {Text} from '../../../../components/Text/Text.js';
 import {Button} from '../../../../primitives/Button/Button.js';
 import {Checkbox} from '../../../../primitives/Checkbox/Checkbox.js';
@@ -48,12 +47,6 @@ import {
 } from './useVersionHistoryModal.js';
 
 const PAGE_SIZE = 50;
-
-const VersionSnapshotModal = lazyComponent(() =>
-  import('../../../snapshots/components/VersionSnapshotModal/VersionSnapshotModal.js').then(
-    (m) => m.VersionSnapshotModal
-  )
-);
 
 export interface VersionHistoryModalProps {
   [key: string]: unknown;
@@ -97,7 +90,6 @@ export function VersionHistoryModal(
   const [hasMore, setHasMore] = useState(false);
   const [selectedVersions, setSelectedVersions] = useState<string[]>([]);
   const [showPublishedOnly, setShowPublishedOnly] = useState(false);
-  const [previewVersion, setPreviewVersion] = useState<Version | null>(null);
   const cursorRef = useRef<QueryDocumentSnapshot | null>(null);
   const copyDocModal = useCopyDocModal({fromDocId: docId});
   const supportsSnapshots = testCollectionSupportsSnapshots(
@@ -231,6 +223,12 @@ export function VersionHistoryModal(
     return `/cms/compare?left=${leftParam}&right=${rightParam}`;
   }
 
+  function getPreviewPageUrl(version: Version) {
+    const docParam = encodeURIComponent(docId).replaceAll('%2F', '/');
+    const verParam = encodeURIComponent(version._versionId);
+    return `/cms/preview?doc=${docParam}&version=${verParam}`;
+  }
+
   useEffect(() => {
     fetchVersions();
   }, []);
@@ -359,6 +357,7 @@ export function VersionHistoryModal(
                 const thumbKey =
                   version.snapshots?.thumbnail?.key ||
                   version.snapshots?.desktop?.key;
+                const previewPageUrl = getPreviewPageUrl(version);
 
                 return (
                   <TableRow key={version._versionId}>
@@ -375,11 +374,12 @@ export function VersionHistoryModal(
                     {hasAnyStoredSnapshot && (
                       <TableCell className="align-middle">
                         {thumbKey ? (
-                          <button
-                            type="button"
-                            onClick={() => setPreviewVersion(version)}
+                          <a
+                            href={previewPageUrl}
+                            target="_blank"
+                            rel="noreferrer"
                             aria-label={`Preview snapshot for ${modifiedAt}`}
-                            className="VersionHistoryModal__snapshotThumb block h-10 w-14 cursor-pointer overflow-hidden rounded-sm border border-solid border-border bg-surface-hover p-0 transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus"
+                            className="VersionHistoryModal__snapshotThumb block h-10 w-14 overflow-hidden rounded-sm border border-solid border-border bg-surface-hover transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus"
                           >
                             <img
                               src={getSnapshotImageUrl(thumbKey)}
@@ -387,7 +387,7 @@ export function VersionHistoryModal(
                               loading="lazy"
                               className="block size-full object-cover object-top"
                             />
-                          </button>
+                          </a>
                         ) : (
                           <div
                             aria-hidden="true"
@@ -402,13 +402,14 @@ export function VersionHistoryModal(
                     <TableCell className="w-full max-w-0 align-middle">
                       <div className="VersionHistoryModal__versions__modifiedAt flex flex-wrap items-center gap-1.5">
                         {supportsSnapshots ? (
-                          <button
-                            type="button"
-                            onClick={() => setPreviewVersion(version)}
-                            className="VersionHistoryModal__versions__modifiedAt__text cursor-pointer appearance-none border-0 bg-transparent p-0 text-left font-sans text-sm font-medium text-fg hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                          <a
+                            href={previewPageUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="VersionHistoryModal__versions__modifiedAt__text font-sans text-sm font-medium text-fg no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                           >
                             {modifiedAt}
-                          </button>
+                          </a>
                         ) : (
                           <span className="VersionHistoryModal__versions__modifiedAt__text text-sm font-medium text-fg">
                             {modifiedAt}
@@ -455,17 +456,18 @@ export function VersionHistoryModal(
                     <TableCell className="align-middle">
                       <div className="VersionHistoryModal__versions__buttons flex items-center justify-end gap-1">
                         {supportsSnapshots && (
-                          <Tooltip label="Preview version" placement="left">
-                            <IconButton
-                              size="xs"
-                              variant="subtle"
-                              label={`Preview version from ${modifiedAt}`}
-                              onClick={() => setPreviewVersion(version)}
-                              className="VersionHistoryModal__previewButton"
-                            >
-                              <IconEye />
-                            </IconButton>
-                          </Tooltip>
+                          <IconButton
+                            size="xs"
+                            variant="subtle"
+                            label="Preview version"
+                            tooltipPlacement="left"
+                            href={previewPageUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="VersionHistoryModal__previewButton"
+                          >
+                            <IconEye />
+                          </IconButton>
                         )}
                         {!isDraft ? (
                           <Menu
@@ -484,7 +486,9 @@ export function VersionHistoryModal(
                             {supportsSnapshots && (
                               <MenuItem
                                 icon={<IconEye />}
-                                onClick={() => setPreviewVersion(version)}
+                                href={previewPageUrl}
+                                target="_blank"
+                                rel="noreferrer"
                               >
                                 Preview version
                               </MenuItem>
@@ -533,18 +537,6 @@ export function VersionHistoryModal(
             </div>
           )}
         </>
-      )}
-      {supportsSnapshots && (
-        <VersionSnapshotModal
-          open={Boolean(previewVersion)}
-          onClose={() => setPreviewVersion(null)}
-          docId={docId}
-          version={previewVersion}
-          onRestore={(v) => {
-            setPreviewVersion(null);
-            restore(v);
-          }}
-        />
       )}
     </div>
   );

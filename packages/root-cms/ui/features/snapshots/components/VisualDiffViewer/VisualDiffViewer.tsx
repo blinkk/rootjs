@@ -1,9 +1,6 @@
 import {
   IconAlertTriangle,
   IconArrowsLeftRight,
-  IconChevronDown,
-  IconChevronUp,
-  IconCircleCheck,
   IconHelpCircle,
   IconLink,
   IconLinkOff,
@@ -23,15 +20,9 @@ import {Spinner} from '../../../../primitives/Spinner/Spinner.js';
 import {Tooltip} from '../../../../primitives/Tooltip/Tooltip.js';
 import {cn} from '../../../../utils/classes.js';
 import {buildVersionPreviewUrl, splitDocId} from '../../snapshots-utils.js';
-import {
-  computeVisualDiff,
-  type VisualDiffRegion,
-  type VisualDiffRegionKind,
-  type VisualDiffResult,
-} from '../../visual-diff.js';
-import {ScaledLiveIframe} from '../ScaledLiveIframe/ScaledLiveIframe.js';
+import {computeVisualDiff, type VisualDiffResult} from '../../visual-diff.js';
 
-export type VisualDiffMode = 'side-by-side' | 'swipe' | 'highlights' | 'live';
+export type VisualDiffMode = 'side-by-side' | 'swipe';
 
 export interface VisualDiffViewerProps {
   /** Additional classes for the root container. */
@@ -47,13 +38,13 @@ export interface VisualDiffViewerProps {
   rightLabel?: string;
   /** When true (e.g. on multi-doc ReleasePage), waits for user click before loading iframes. */
   deferLoad?: boolean;
+  /** When true (e.g. on full-screen VersionPreviewPage), expands panes to fill parent flex height instead of `75vh`. */
+  fullHeight?: boolean;
 }
 
 const MODE_OPTIONS: Array<{value: VisualDiffMode; label: string}> = [
   {value: 'side-by-side', label: 'Side by side'},
   {value: 'swipe', label: 'Swipe'},
-  {value: 'highlights', label: 'Highlights'},
-  {value: 'live', label: 'Live'},
 ];
 
 const VIEWPORT_OPTIONS: Array<{value: SnapshotViewport; label: string}> = [
@@ -65,22 +56,11 @@ const VIEWPORT_OPTIONS: Array<{value: SnapshotViewport; label: string}> = [
 const HELP_TOOLTIP_LABEL =
   'Requires preview routes to honor ?preview=true, mode=published, and version=<id> (built into createRoute). Click for docs.';
 
-const SCROLL_VIEWPORT_STYLE = {maxHeight: '75vh'} as const;
-
-function formatRegionKindLabel(kind: VisualDiffRegionKind): string {
-  if (kind === 'added') {
-    return 'Added';
-  }
-  if (kind === 'removed') {
-    return 'Removed';
-  }
-  return 'Modified';
-}
+const BOUNDED_SCROLL_STYLE = {maxHeight: '75vh'} as const;
 
 /**
  * Compares two document preview versions visually using rasterized screenshots
- * (side-by-side, swipe slider, shift-tolerant module highlights) or true-scale
- * live iframes.
+ * in Side-by-side (with synchronized scrolling) or Swipe slider mode.
  */
 export function VisualDiffViewer(props: VisualDiffViewerProps) {
   const [mode, setMode] = useState<VisualDiffMode>('side-by-side');
@@ -88,7 +68,6 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
   const [selectedLocale, setSelectedLocale] = useState<string>('');
   const [sliderPos, setSliderPos] = useState<number>(50);
   const [syncScroll, setSyncScroll] = useState<boolean>(true);
-  const [activeRegionIndex, setActiveRegionIndex] = useState<number>(0);
   const [hasLoaded, setHasLoaded] = useState<boolean>(!props.deferLoad);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,24 +77,13 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
   const captureSeqRef = useRef(0);
   const capturedKeyRef = useRef<string>('');
 
-  // Side-by-side image scroll sync refs.
+  // Side-by-side scroll sync refs.
   const leftPaneScrollRef = useRef<HTMLDivElement | null>(null);
   const rightPaneScrollRef = useRef<HTMLDivElement | null>(null);
   const paneSyncLockRef = useRef<'left' | 'right' | null>(null);
   const paneScrollOffsetRef = useRef<number>(0);
-
-  // Live iframe scroll sync refs.
-  const leftLiveIframeRef = useRef<HTMLIFrameElement | null>(null);
-  const rightLiveIframeRef = useRef<HTMLIFrameElement | null>(null);
-  const liveSyncLockRef = useRef<'left' | 'right' | null>(null);
-  const liveScrollOffsetRef = useRef<number>(0);
   const syncScrollRef = useRef<boolean>(syncScroll);
   syncScrollRef.current = syncScroll;
-  const liveCleanupRef = useRef<{left?: () => void; right?: () => void}>({});
-
-  // Highlights view region jump refs.
-  const highlightsScrollRef = useRef<HTMLDivElement | null>(null);
-  const regionElsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
 
   const leftLabel =
     props.leftLabel || `${props.left.docId}@${props.left.versionId}`;
@@ -212,7 +180,6 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
         resultRef.current = next;
         capturedKeyRef.current = `${leftUrl}\0${rightUrl}\0${viewport}`;
         paneScrollOffsetRef.current = 0;
-        setActiveRegionIndex(0);
         setResult(next);
       } catch (err) {
         if (seq !== captureSeqRef.current) {
@@ -237,11 +204,10 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
     }
   }, [props.deferLoad]);
 
-  // Only capture when `(leftUrl, rightUrl, viewport)` has not yet been loaded
-  // for this viewer; switching between Side-by-side / Swipe / Highlights / Live
-  // reuses the already-captured result without reloading previews.
+  // Only capture when `(leftUrl, rightUrl, viewport)` changes; switching
+  // between Side-by-side and Swipe reuses the existing capture instantly.
   useEffect(() => {
-    if (!hasLoaded || mode === 'live') {
+    if (!hasLoaded) {
       return;
     }
     if (
@@ -252,13 +218,11 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
       return;
     }
     void runCapture();
-  }, [hasLoaded, mode, captureKey, runCapture]);
+  }, [hasLoaded, captureKey, runCapture]);
 
   useEffect(() => {
     return () => {
       captureSeqRef.current += 1;
-      liveCleanupRef.current.left?.();
-      liveCleanupRef.current.right?.();
       disposeResult();
     };
   }, [disposeResult]);
@@ -266,23 +230,10 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
   const handleToggleSyncScroll = useCallback(() => {
     setSyncScroll((prev) => {
       const next = !prev;
-      if (next) {
-        // Preserve any manual vertical alignment offset the user set while unlocked.
-        if (leftPaneScrollRef.current && rightPaneScrollRef.current) {
-          paneScrollOffsetRef.current =
-            rightPaneScrollRef.current.scrollTop -
-            leftPaneScrollRef.current.scrollTop;
-        }
-        try {
-          const leftWin = leftLiveIframeRef.current?.contentWindow;
-          const rightWin = rightLiveIframeRef.current?.contentWindow;
-          if (leftWin && rightWin) {
-            liveScrollOffsetRef.current =
-              (rightWin.scrollY || 0) - (leftWin.scrollY || 0);
-          }
-        } catch {
-          liveScrollOffsetRef.current = 0;
-        }
+      if (next && leftPaneScrollRef.current && rightPaneScrollRef.current) {
+        paneScrollOffsetRef.current =
+          rightPaneScrollRef.current.scrollTop -
+          leftPaneScrollRef.current.scrollTop;
       }
       return next;
     });
@@ -316,93 +267,8 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
     });
   }, []);
 
-  const bindLiveIframeScroll = useCallback((side: 'left' | 'right') => {
-    liveCleanupRef.current[side]?.();
-    liveCleanupRef.current[side] = undefined;
-
-    const iframe =
-      side === 'left' ? leftLiveIframeRef.current : rightLiveIframeRef.current;
-    if (!iframe) {
-      return;
-    }
-    try {
-      const sourceWin = iframe.contentWindow;
-      if (!sourceWin) {
-        return;
-      }
-      // Accessing `location.href` verifies same-origin access before binding.
-      void sourceWin.location.href;
-
-      const onScroll = () => {
-        if (!syncScrollRef.current) {
-          return;
-        }
-        if (liveSyncLockRef.current && liveSyncLockRef.current !== side) {
-          return;
-        }
-        const otherIframe =
-          side === 'left'
-            ? rightLiveIframeRef.current
-            : leftLiveIframeRef.current;
-        try {
-          const targetWin = otherIframe?.contentWindow;
-          if (!targetWin) {
-            return;
-          }
-          liveSyncLockRef.current = side;
-          const nextY =
-            side === 'left'
-              ? (sourceWin.scrollY || 0) + liveScrollOffsetRef.current
-              : (sourceWin.scrollY || 0) - liveScrollOffsetRef.current;
-          targetWin.scrollTo(sourceWin.scrollX || 0, Math.max(0, nextY));
-          window.requestAnimationFrame(() => {
-            if (liveSyncLockRef.current === side) {
-              liveSyncLockRef.current = null;
-            }
-          });
-        } catch {
-          liveSyncLockRef.current = null;
-        }
-      };
-
-      sourceWin.addEventListener('scroll', onScroll, {passive: true});
-      liveCleanupRef.current[side] = () => {
-        try {
-          sourceWin.removeEventListener('scroll', onScroll);
-        } catch {
-          // Frame already navigated or unmounted.
-        }
-      };
-    } catch {
-      // Cross-origin custom preview URL; skip scroll listener binding.
-    }
-  }, []);
-
-  const jumpToRegion = useCallback(
-    (index: number) => {
-      const regions = result?.regions || [];
-      if (regions.length === 0) {
-        return;
-      }
-      const wrapped =
-        ((index % regions.length) + regions.length) % regions.length;
-      setActiveRegionIndex(wrapped);
-      const targetRegion = regions[wrapped];
-      const el = regionElsRef.current.get(targetRegion.id);
-      if (el) {
-        el.scrollIntoView({behavior: 'smooth', block: 'center'});
-      }
-    },
-    [result]
-  );
-
   const vp = SNAPSHOT_VIEWPORT_DIMENSIONS[viewport];
-  const regions: VisualDiffRegion[] = result?.regions || [];
-  const safeActiveRegionIndex =
-    regions.length > 0 ? Math.min(activeRegionIndex, regions.length - 1) : 0;
-  const activeRegion = regions[safeActiveRegionIndex] || null;
-  const showSyncScrollToggle = mode === 'side-by-side' || mode === 'live';
-
+  const scrollStyle = props.fullHeight ? undefined : BOUNDED_SCROLL_STYLE;
   const showPreviewModeWarning =
     !loading &&
     result &&
@@ -411,9 +277,13 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
 
   return (
     <div
-      className={cn('VisualDiffViewer flex flex-col gap-3', props.className)}
+      className={cn(
+        'VisualDiffViewer flex flex-col gap-3',
+        props.fullHeight && 'min-h-0 flex-1',
+        props.className
+      )}
     >
-      <div className="VisualDiffViewer__toolbar flex flex-wrap items-center justify-between gap-2">
+      <div className="VisualDiffViewer__toolbar flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="VisualDiffViewer__toolbarLeft flex flex-wrap items-center gap-2">
           <SegmentedControl
             aria-label="Visual diff view mode"
@@ -441,43 +311,39 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
           )}
         </div>
         <div className="VisualDiffViewer__toolbarRight flex items-center gap-1.5">
-          {showSyncScrollToggle && (
-            <Tooltip
+          {mode === 'side-by-side' && (
+            <IconButton
               label={
+                syncScroll
+                  ? 'Unlock synchronized scrolling'
+                  : 'Enable synchronized scrolling'
+              }
+              tooltip={
                 syncScroll
                   ? 'Sync scroll enabled (click to scroll panes independently)'
                   : 'Sync scroll unlocked (click to lock pane scrolling together)'
               }
-              placement="left"
-            >
-              <IconButton
-                label={
-                  syncScroll
-                    ? 'Unlock synchronized scrolling'
-                    : 'Enable synchronized scrolling'
-                }
-                aria-pressed={syncScroll}
-                size="xs"
-                variant={syncScroll ? 'blue-light' : 'default'}
-                onClick={handleToggleSyncScroll}
-                className="VisualDiffViewer__syncScroll"
-              >
-                {syncScroll ? <IconLink /> : <IconLinkOff />}
-              </IconButton>
-            </Tooltip>
-          )}
-          {mode !== 'live' && (
-            <IconButton
-              label="Re-capture visual diff"
+              tooltipPlacement="left"
+              pressed={syncScroll}
               size="xs"
-              variant="default"
-              disabled={loading || !hasLoaded}
-              onClick={() => void runCapture({forceRefresh: true})}
-              className="VisualDiffViewer__refresh"
+              variant={syncScroll ? 'blue-light' : 'default'}
+              onClick={handleToggleSyncScroll}
+              className="VisualDiffViewer__syncScroll"
             >
-              <IconRefresh />
+              {syncScroll ? <IconLink /> : <IconLinkOff />}
             </IconButton>
           )}
+          <IconButton
+            label="Re-capture visual diff"
+            tooltipPlacement="left"
+            size="xs"
+            variant="default"
+            disabled={loading || !hasLoaded}
+            onClick={() => void runCapture({forceRefresh: true})}
+            className="VisualDiffViewer__refresh"
+          >
+            <IconRefresh />
+          </IconButton>
           <Tooltip label={HELP_TOOLTIP_LABEL} placement="left">
             <a
               href={SNAPSHOTS_DOCS_URL}
@@ -495,7 +361,7 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
       {showPreviewModeWarning && (
         <div
           role="status"
-          className="VisualDiffViewer__warning flex flex-wrap items-center gap-2 rounded-sm border border-warning-line bg-warning-soft px-3 py-2 text-sm text-fg"
+          className="VisualDiffViewer__warning flex shrink-0 flex-wrap items-center gap-2 rounded-sm border border-warning-line bg-warning-soft px-3 py-2 text-sm text-fg"
         >
           <IconAlertTriangle
             className="size-4 shrink-0 text-warning"
@@ -519,7 +385,7 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
         </div>
       )}
 
-      {!hasLoaded && mode !== 'live' ? (
+      {!hasLoaded ? (
         <div className="VisualDiffViewer__deferred flex flex-col items-center justify-center gap-3 rounded-md border border-border bg-surface-hover px-4 py-10 text-center">
           <div className="VisualDiffViewer__deferredText text-sm text-muted">
             Visual diff is deferred to avoid loading multiple previews at once (
@@ -532,51 +398,6 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
           >
             Load visual diff
           </Button>
-        </div>
-      ) : mode === 'live' ? (
-        <div className="VisualDiffViewer__live grid grid-cols-1 gap-4 md:grid-cols-2">
-          {[
-            {
-              key: 'left' as const,
-              label: leftLabel,
-              url: leftUrl,
-              ref: leftLiveIframeRef,
-            },
-            {
-              key: 'right' as const,
-              label: rightLabel,
-              url: rightUrl,
-              ref: rightLiveIframeRef,
-            },
-          ].map((pane) => (
-            <div
-              key={pane.key}
-              className="VisualDiffViewer__pane flex flex-col overflow-hidden rounded-md border border-border bg-surface"
-            >
-              <div className="VisualDiffViewer__paneHeader flex items-center justify-between gap-2 border-b border-border bg-surface-hover px-3 py-1.5 text-xs font-medium text-muted">
-                <span className="truncate">{pane.label}</span>
-                <span className="shrink-0">
-                  {vp.width}×{vp.height}
-                </span>
-              </div>
-              <div className="VisualDiffViewer__liveBody flex justify-center overflow-auto bg-surface-hover p-3">
-                {pane.url ? (
-                  <ScaledLiveIframe
-                    url={pane.url}
-                    title={`Live preview: ${pane.label}`}
-                    viewportWidth={vp.width}
-                    viewportHeight={vp.height}
-                    iframeRef={pane.ref}
-                    onIframeLoad={() => bindLiveIframeScroll(pane.key)}
-                  />
-                ) : (
-                  <div className="py-8 text-sm text-muted">
-                    No preview URL configured.
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
         </div>
       ) : loading ? (
         <div className="VisualDiffViewer__loading flex flex-col items-center justify-center gap-2 rounded-md border border-border bg-surface-hover px-4 py-12 text-sm text-muted">
@@ -601,17 +422,24 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
             >
               Retry
             </Button>
-            <Button size="xs" variant="subtle" onClick={() => setMode('live')}>
-              Open live previews
-            </Button>
           </div>
         </div>
       ) : result ? (
-        <div className="VisualDiffViewer__canvasArea">
+        <div
+          className={cn(
+            'VisualDiffViewer__canvasArea',
+            props.fullHeight && 'flex min-h-0 flex-1 flex-col'
+          )}
+        >
           {mode === 'side-by-side' && (
-            <div className="VisualDiffViewer__sideBySide grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="VisualDiffViewer__pane flex flex-col overflow-hidden rounded-md border border-border bg-surface">
-                <div className="VisualDiffViewer__paneHeader flex items-center justify-between gap-2 border-b border-border bg-surface-hover px-3 py-1.5 text-xs font-medium text-muted">
+            <div
+              className={cn(
+                'VisualDiffViewer__sideBySide grid grid-cols-1 gap-4 md:grid-cols-2',
+                props.fullHeight && 'min-h-0 flex-1'
+              )}
+            >
+              <div className="VisualDiffViewer__pane flex min-h-0 flex-col overflow-hidden rounded-md border border-border bg-surface">
+                <div className="VisualDiffViewer__paneHeader flex shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-hover px-3 py-1.5 text-xs font-medium text-muted">
                   <span className="truncate">{leftLabel}</span>
                   <span className="shrink-0">
                     {result.width}×{result.beforeHeight}
@@ -620,8 +448,11 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
                 <div
                   ref={leftPaneScrollRef}
                   onScroll={() => handleSideBySideScroll('left')}
-                  style={SCROLL_VIEWPORT_STYLE}
-                  className="VisualDiffViewer__paneBody overflow-auto bg-surface-hover p-2"
+                  style={scrollStyle}
+                  className={cn(
+                    'VisualDiffViewer__paneBody overflow-auto bg-surface-hover p-2',
+                    props.fullHeight && 'min-h-0 flex-1'
+                  )}
                 >
                   <img
                     src={result.beforeUrl}
@@ -630,8 +461,8 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
                   />
                 </div>
               </div>
-              <div className="VisualDiffViewer__pane flex flex-col overflow-hidden rounded-md border border-border bg-surface">
-                <div className="VisualDiffViewer__paneHeader flex items-center justify-between gap-2 border-b border-border bg-surface-hover px-3 py-1.5 text-xs font-medium text-muted">
+              <div className="VisualDiffViewer__pane flex min-h-0 flex-col overflow-hidden rounded-md border border-border bg-surface">
+                <div className="VisualDiffViewer__paneHeader flex shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-hover px-3 py-1.5 text-xs font-medium text-muted">
                   <span className="truncate">{rightLabel}</span>
                   <span className="shrink-0">
                     {result.width}×{result.afterHeight}
@@ -640,8 +471,11 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
                 <div
                   ref={rightPaneScrollRef}
                   onScroll={() => handleSideBySideScroll('right')}
-                  style={SCROLL_VIEWPORT_STYLE}
-                  className="VisualDiffViewer__paneBody overflow-auto bg-surface-hover p-2"
+                  style={scrollStyle}
+                  className={cn(
+                    'VisualDiffViewer__paneBody overflow-auto bg-surface-hover p-2',
+                    props.fullHeight && 'min-h-0 flex-1'
+                  )}
                 >
                   <img
                     src={result.afterUrl}
@@ -654,8 +488,13 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
           )}
 
           {mode === 'swipe' && (
-            <div className="VisualDiffViewer__swipe overflow-hidden rounded-md border border-border bg-surface">
-              <div className="VisualDiffViewer__paneHeader flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-hover px-3 py-1.5 text-xs font-medium text-muted">
+            <div
+              className={cn(
+                'VisualDiffViewer__swipe flex min-h-0 flex-col overflow-hidden rounded-md border border-border bg-surface',
+                props.fullHeight && 'flex-1'
+              )}
+            >
+              <div className="VisualDiffViewer__paneHeader flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-hover px-3 py-1.5 text-xs font-medium text-muted">
                 <span className="truncate">
                   Before: <strong className="text-fg">{leftLabel}</strong>
                 </span>
@@ -665,8 +504,11 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
                 </span>
               </div>
               <div
-                style={SCROLL_VIEWPORT_STYLE}
-                className="VisualDiffViewer__swipeScroll overflow-auto bg-surface-hover p-2"
+                style={scrollStyle}
+                className={cn(
+                  'VisualDiffViewer__swipeScroll overflow-auto bg-surface-hover p-2',
+                  props.fullHeight && 'min-h-0 flex-1'
+                )}
               >
                 <div className="VisualDiffViewer__swipeViewport relative mx-auto max-w-5xl select-none overflow-hidden rounded-sm border border-border bg-surface">
                   <img
@@ -698,164 +540,6 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
                     onInput={(e) => setSliderPos(Number(e.currentTarget.value))}
                     className="VisualDiffViewer__swipeInput absolute inset-0 m-0 size-full cursor-ew-resize opacity-0"
                   />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {mode === 'highlights' && (
-            <div className="VisualDiffViewer__highlights overflow-hidden rounded-md border border-border bg-surface">
-              <div className="VisualDiffViewer__paneHeader flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-hover px-3 py-1.5 text-xs font-medium text-muted">
-                <div className="flex min-w-0 items-center gap-2">
-                  {regions.length > 0 ? (
-                    <span className="VisualDiffViewer__diffBadge inline-flex shrink-0 items-center gap-1 rounded-full border border-warning-line bg-warning-soft px-2 py-0.5 text-xs font-semibold text-warning">
-                      {regions.length === 1
-                        ? '1 section changed'
-                        : `${regions.length} sections changed`}
-                    </span>
-                  ) : (
-                    <span className="VisualDiffViewer__diffBadge inline-flex shrink-0 items-center gap-1 rounded-full bg-chip px-2 py-0.5 text-xs font-semibold text-fg">
-                      <IconCircleCheck className="size-3.5 text-success" />
-                      No visual changes detected
-                    </span>
-                  )}
-                  {activeRegion && (
-                    <span className="VisualDiffViewer__activeRegionLabel truncate text-xs text-fg">
-                      {safeActiveRegionIndex + 1}/{regions.length}:{' '}
-                      <strong>{activeRegion.label}</strong> (
-                      {formatRegionKindLabel(activeRegion.kind)})
-                    </span>
-                  )}
-                </div>
-
-                {regions.length > 0 && (
-                  <div className="VisualDiffViewer__regionNav flex shrink-0 items-center gap-1">
-                    <IconButton
-                      label="Previous changed section"
-                      size="xs"
-                      variant="default"
-                      disabled={regions.length <= 1}
-                      onClick={() => jumpToRegion(safeActiveRegionIndex - 1)}
-                    >
-                      <IconChevronUp />
-                    </IconButton>
-                    <IconButton
-                      label="Next changed section"
-                      size="xs"
-                      variant="default"
-                      disabled={regions.length <= 1}
-                      onClick={() => jumpToRegion(safeActiveRegionIndex + 1)}
-                    >
-                      <IconChevronDown />
-                    </IconButton>
-                  </div>
-                )}
-              </div>
-
-              <div
-                ref={highlightsScrollRef}
-                style={SCROLL_VIEWPORT_STYLE}
-                className="VisualDiffViewer__highlightsBody overflow-auto bg-surface-hover p-3"
-              >
-                <div className="VisualDiffViewer__highlightsStage relative mx-auto max-w-5xl overflow-hidden rounded-sm border border-border bg-surface">
-                  <img
-                    src={result.afterUrl}
-                    alt={`Highlighted changes on: ${rightLabel}`}
-                    className="VisualDiffViewer__img block h-auto w-full"
-                  />
-                  {regions.map((region, idx) => {
-                    const isSelected = idx === safeActiveRegionIndex;
-                    const leftPct = (region.box.x / result.width) * 100;
-                    const topPct = (region.box.y / result.maxHeight) * 100;
-                    const widthPct = (region.box.width / result.width) * 100;
-                    const heightPct =
-                      (region.box.height / result.maxHeight) * 100;
-                    const moduleArea = Math.max(
-                      1,
-                      region.box.width * region.box.height
-                    );
-
-                    return (
-                      <button
-                        key={region.id}
-                        type="button"
-                        ref={(el) => {
-                          if (el) {
-                            regionElsRef.current.set(region.id, el);
-                          } else {
-                            regionElsRef.current.delete(region.id);
-                          }
-                        }}
-                        aria-label={`Changed section ${idx + 1}: ${region.label} (${formatRegionKindLabel(region.kind)})`}
-                        aria-current={isSelected ? 'true' : undefined}
-                        onClick={() => setActiveRegionIndex(idx)}
-                        style={{
-                          left: `${leftPct}%`,
-                          top: `${topPct}%`,
-                          width: `${widthPct}%`,
-                          height: `${heightPct}%`,
-                        }}
-                        className={cn(
-                          'VisualDiffViewer__regionOverlay absolute block cursor-pointer appearance-none rounded-sm border-2 bg-transparent p-0 text-left transition-shadow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
-                          region.kind === 'added' &&
-                            'border-success bg-success-soft/15',
-                          region.kind === 'removed' &&
-                            'border-dashed border-danger bg-danger-soft/45',
-                          region.kind === 'modified' &&
-                            'border-warning bg-warning-soft/10',
-                          isSelected && 'ring-2 ring-focus'
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            'VisualDiffViewer__regionBadge pointer-events-none absolute top-1 left-1 inline-flex max-w-full items-center gap-1 truncate rounded-sm px-1.5 py-0.5 font-sans text-2xs font-semibold text-on-status shadow-xs',
-                            region.kind === 'added' && 'bg-success',
-                            region.kind === 'removed' && 'bg-danger',
-                            region.kind === 'modified' && 'bg-warning'
-                          )}
-                        >
-                          <span>#{idx + 1}</span>
-                          <span className="truncate">{region.label}</span>
-                          <span>· {formatRegionKindLabel(region.kind)}</span>
-                        </span>
-
-                        {region.hotspots.map((spot, spotIdx) => {
-                          const spotArea = spot.width * spot.height;
-                          // Only draw inner hotspot boxes when they pinpoint a
-                          // sub-element significantly smaller than the module.
-                          if (spotArea >= moduleArea * 0.65) {
-                            return null;
-                          }
-                          const relLeft =
-                            ((spot.x - region.box.x) /
-                              Math.max(1, region.box.width)) *
-                            100;
-                          const relTop =
-                            ((spot.y - region.box.y) /
-                              Math.max(1, region.box.height)) *
-                            100;
-                          const relWidth =
-                            (spot.width / Math.max(1, region.box.width)) * 100;
-                          const relHeight =
-                            (spot.height / Math.max(1, region.box.height)) *
-                            100;
-                          return (
-                            <span
-                              key={spotIdx}
-                              aria-hidden="true"
-                              style={{
-                                left: `${Math.max(0, relLeft)}%`,
-                                top: `${Math.max(0, relTop)}%`,
-                                width: `${Math.min(100, relWidth)}%`,
-                                height: `${Math.min(100, relHeight)}%`,
-                              }}
-                              className="VisualDiffViewer__hotspot pointer-events-none absolute block rounded-sm border border-dashed border-warning bg-warning-soft/25"
-                            />
-                          );
-                        })}
-                      </button>
-                    );
-                  })}
                 </div>
               </div>
             </div>
