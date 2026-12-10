@@ -51,6 +51,7 @@ import {
   DependencyGraphRebuildResult,
 } from './dependency-graph.js';
 import {normalizeErrorReport, resolveStack} from './error-logs.js';
+import {normalizeGcsBucketName} from './gcs-permissions.js';
 import * as schema from './schema.js';
 import {SearchIndexService} from './search-index.js';
 import {
@@ -63,6 +64,7 @@ import {CMS_VERSION} from './server-version.js';
 import {
   SnapshotBucketPublicError,
   SnapshotValidationError,
+  checkSnapshotImageExists,
   readSnapshotImage,
   uploadSnapshotImage,
 } from './snapshots.js';
@@ -2482,6 +2484,35 @@ export function api(server: Server, options: ApiOptions) {
     }
   }
 
+  function testMatchesEtag(
+    ifNoneMatchHeader: string | string[] | undefined,
+    etag: string
+  ): boolean {
+    if (!ifNoneMatchHeader) {
+      return false;
+    }
+    const raw = Array.isArray(ifNoneMatchHeader)
+      ? ifNoneMatchHeader.join(',')
+      : ifNoneMatchHeader;
+    return raw
+      .split(',')
+      .map((part) => part.trim().replace(/^W\//, ''))
+      .some((candidate) => candidate === '*' || candidate === etag);
+  }
+
+  function testIsSameAsUploadsBucket(
+    snapshotsBucket: string,
+    uploadsBucket?: string
+  ): boolean {
+    const normalizedSnapshots = normalizeGcsBucketName(snapshotsBucket);
+    const normalizedUploads = normalizeGcsBucketName(uploadsBucket);
+    return Boolean(
+      normalizedSnapshots &&
+      normalizedUploads &&
+      normalizedSnapshots === normalizedUploads
+    );
+  }
+
   /**
    * Uploads a visual snapshot image (`image/webp` or `image/png`) to the
    * configured private GCS bucket. Requires `ADMIN` or `EDITOR` role.
@@ -2505,6 +2536,19 @@ export function api(server: Server, options: ApiOptions) {
         res.status(400).json({
           success: false,
           error: 'Snapshots bucket is not configured',
+        });
+        return;
+      }
+      if (
+        testIsSameAsUploadsBucket(
+          snapshotsBucket,
+          cmsConfig.firebaseConfig?.storageBucket
+        )
+      ) {
+        res.status(400).json({
+          success: false,
+          error:
+            'Snapshots bucket must be a dedicated private GCS bucket, not firebaseConfig.storageBucket.',
         });
         return;
       }
@@ -2556,6 +2600,11 @@ export function api(server: Server, options: ApiOptions) {
   /**
    * Streams a persisted visual snapshot image from the private GCS bucket.
    * Requires any signed-in CMS project role (`VIEWER` or above).
+   *
+   * NOTE: Snapshot keys are content-addressed per site (`{siteId}/snapshots/`)
+   * rather than bound to an individual collection or document, matching the
+   * current project-wide read model where `VIEWER`+ can read all drafts and
+   * versions in the site. Revisit if per-collection read ACLs are added.
    */
   server.use(
     '/cms/api/snapshots.image',
@@ -2572,7 +2621,13 @@ export function api(server: Server, options: ApiOptions) {
       const cmsClient = new RootCMSClient(req.rootConfig!);
       const cmsConfig = cmsClient.cmsPlugin.getConfig();
       const snapshotsBucket = cmsConfig.snapshots?.bucket?.trim();
-      if (!snapshotsBucket) {
+      if (
+        !snapshotsBucket ||
+        testIsSameAsUploadsBucket(
+          snapshotsBucket,
+          cmsConfig.firebaseConfig?.storageBucket
+        )
+      ) {
         res.status(404).json({success: false, error: 'NOT_FOUND'});
         return;
       }
@@ -2595,6 +2650,31 @@ export function api(server: Server, options: ApiOptions) {
           return;
         }
 
+        const etag = `"${key.split('.')[0]}"`;
+        const contentType = key.endsWith('.webp') ? 'image/webp' : 'image/png';
+        const setSnapshotHeaders = () => {
+          res.setHeader('Cache-Control', 'private, no-cache');
+          res.setHeader('ETag', etag);
+          res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+        };
+
+        if (testMatchesEtag(req.headers['if-none-match'], etag)) {
+          const exists = await checkSnapshotImageExists({
+            app: cmsClient.app,
+            bucketName: snapshotsBucket,
+            siteId: cmsClient.projectId,
+            key,
+          });
+          if (!exists) {
+            res.status(404).json({success: false, error: 'NOT_FOUND'});
+            return;
+          }
+          setSnapshotHeaders();
+          res.status(304).end();
+          return;
+        }
+
         const image = await readSnapshotImage({
           app: cmsClient.app,
           bucketName: snapshotsBucket,
@@ -2606,9 +2686,12 @@ export function api(server: Server, options: ApiOptions) {
           return;
         }
 
-        res.setHeader('Content-Type', image.contentType);
-        res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
-        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Type', contentType);
+        setSnapshotHeaders();
+        if (req.method === 'HEAD') {
+          res.status(200).end();
+          return;
+        }
         res.status(200).end(image.bytes);
       } catch (err: any) {
         if (

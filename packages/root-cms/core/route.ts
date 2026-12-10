@@ -529,8 +529,11 @@ export interface CreateRouteOptions {
   ssgMode?: DocMode;
 
   /**
-   * Whether the route should only be available in draft mode (i.e. with
-   * `?preview=true`, see `getMode`).
+   * Whether the route should only be available in preview mode (i.e. with
+   * `?preview=true` — including `?preview=true&mode=published` and
+   * `?preview=true&version=<id>` — when previewing is permitted by `getMode`).
+   * Useful for preview-only collections like global modules or sandboxes so
+   * editors can still view before/after visual diffs.
    */
   previewOnly?: boolean;
 
@@ -1039,19 +1042,52 @@ export function createRoute(options: CreateRouteOptions): Route {
         return ctx.render404();
       };
 
-      const isPreview = String(req.query.preview) === 'true';
-      const versionParam = isPreview
+      const isPreviewParam = String(req.query.preview) === 'true';
+      const versionParam = isPreviewParam
         ? getFirstQueryParam(req, 'version')
         : null;
       if (versionParam !== null && !isValidVersionId(versionParam)) {
         return render404();
       }
+
+      // Check whether previewing is permitted on this request. When a custom
+      // `options.getMode` is provided (e.g. to disable draft rendering on a
+      // public host), probe it without `mode=published` so `?version=<id>` and
+      // `previewOnly` routes honor the custom guard.
+      let previewAllowed = isPreviewParam;
+      let resolvedMode: DocMode;
+      if (options.getMode) {
+        resolvedMode = await options.getMode(req);
+        if (isPreviewParam) {
+          if (req.query.mode === 'published') {
+            const probeReq = Object.create(req) as RouteRequest;
+            const probeQuery = {...req.query};
+            delete probeQuery.mode;
+            Object.defineProperty(probeReq, 'query', {
+              value: probeQuery,
+              configurable: true,
+              enumerable: true,
+            });
+            previewAllowed = (await options.getMode(probeReq)) === 'draft';
+          } else {
+            previewAllowed = resolvedMode === 'draft';
+          }
+        }
+      } else {
+        resolvedMode = await getMode(req);
+      }
+
+      if (versionParam !== null && !previewAllowed) {
+        return render404();
+      }
+
+      const isPreview = isPreviewParam && previewAllowed;
       const initialMode: DocMode =
         versionParam !== null
           ? versionParam === 'published'
             ? 'published'
             : 'draft'
-          : await (options.getMode || getMode)(req);
+          : resolvedMode;
       const cmsClient = getCmsClient(
         req.rootConfig,
         isPreview ? 'draft' : initialMode
@@ -1064,8 +1100,8 @@ export function createRoute(options: CreateRouteOptions): Route {
         return render404();
       }
 
-      // For previewOnly routes, render the 404 page if ?preview=true is not
-      // in the URL (unless a custom getMode() returned "draft").
+      // For previewOnly routes, render the 404 page unless preview is active
+      // and permitted by `getMode` (or a custom `getMode` returned "draft").
       if (options.previewOnly && !isPreview && initialMode !== 'draft') {
         return render404();
       }
@@ -1415,8 +1451,11 @@ export interface PreviewDocResult<T = RootCMSDoc> {
  * Resolves a CMS document for custom SSR handlers, supporting `?preview=true`,
  * `?preview=true&mode=published`, and `?preview=true&version=<id>`.
  *
- * When `res` is provided and `?preview=true` is active, stamps
- * `x-root-cms-preview` and `cache-control: private` on the response.
+ * NOTE: Performs no authentication or role check itself — it relies on
+ * `cmsPlugin()`'s `?preview=true` login middleware (or `requireCmsLogin()` if
+ * draft/version reads are exposed without `?preview=true`). Always pass `res`
+ * so `x-root-cms-preview` and private `cache-control` headers are stamped on
+ * preview responses.
  */
 export async function getPreviewDoc<T = RootCMSDoc>(
   req: Request,
@@ -1430,7 +1469,7 @@ export async function getPreviewDoc<T = RootCMSDoc>(
   if (versionParam !== null) {
     if (!isValidVersionId(versionParam)) {
       if (res) {
-        res.setHeader('cache-control', 'private');
+        res.setHeader('cache-control', 'private, no-store');
       }
       return {doc: null, mode: 'draft', isPreview: true};
     }
@@ -1448,7 +1487,7 @@ export async function getPreviewDoc<T = RootCMSDoc>(
         PREVIEW_MODE_HEADER,
         formatPreviewModeHeader({versionId: versionParam})
       );
-      res.setHeader('cache-control', 'private');
+      res.setHeader('cache-control', 'private, no-store');
     }
     return {
       doc: doc as T | null,
@@ -1462,7 +1501,10 @@ export async function getPreviewDoc<T = RootCMSDoc>(
   const doc = (await cmsClient.getDoc(collection, slug, {mode})) as T | null;
   if (res && isPreview) {
     res.setHeader(PREVIEW_MODE_HEADER, formatPreviewModeHeader(mode));
-    res.setHeader('cache-control', 'private');
+    res.setHeader(
+      'cache-control',
+      mode === 'published' ? 'private, no-store' : 'private'
+    );
   }
   return {doc, mode, isPreview};
 }

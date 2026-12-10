@@ -1422,7 +1422,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('createRoute', () => {
     expect(pub.mode).toBe('published');
     expect(pub.doc?.fields.title).toBe('Title for Pages/about');
     expect(pubRes.headers[PREVIEW_MODE_HEADER]).toBe('published');
-    expect(pubRes.headers['cache-control']).toBe('private');
+    expect(pubRes.headers['cache-control']).toBe('private, no-store');
 
     const verRes = createRes();
     const ver = await getPreviewDoc(
@@ -1437,14 +1437,89 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('createRoute', () => {
     expect(ver.versionId).toBe('3000');
     expect(ver.doc?.fields.title).toBe('Version 3000');
     expect(verRes.headers[PREVIEW_MODE_HEADER]).toBe('version:3000');
-    expect(verRes.headers['cache-control']).toBe('private');
+    expect(verRes.headers['cache-control']).toBe('private, no-store');
 
+    const invalidVerRes = createRes();
     const invalidVer = await getPreviewDoc(
       {query: {preview: 'true', version: 'bad/id'}} as any,
       cmsClient,
       'Pages',
-      'about'
+      'about',
+      invalidVerRes
     );
     expect(invalidVer).toEqual({doc: null, mode: 'draft', isPreview: true});
+    expect(invalidVerRes.headers['cache-control']).toBe('private, no-store');
+  });
+
+  it('honors custom getMode() when version or previewOnly is used', async () => {
+    await seedDoc(cmsClient, 'Pages/about');
+    await seedDoc(cmsClient, 'Pages/about', {mode: 'draft'});
+    await cmsClient.db
+      .doc(`Projects/${cmsClient.projectId}/Collections/Pages/Drafts/about`)
+      .update({'fields.title': 'Draft Title'});
+    await cmsClient.db
+      .doc(
+        `Projects/${cmsClient.projectId}/Collections/Pages/Drafts/about/Versions/4000`
+      )
+      .set({
+        id: 'Pages/about',
+        collection: 'Pages',
+        slug: 'about',
+        sys: {
+          createdAt: Timestamp.now(),
+          createdBy: 'test',
+          modifiedAt: Timestamp.now(),
+          modifiedBy: 'test',
+        },
+        fields: {title: 'Version 4000'},
+      });
+
+    // A host whose custom `getMode` disables draft rendering refuses `?version=`
+    // and blocks `previewOnly` routes even with `?preview=true&mode=published`.
+    const lockedOptions: CreateRouteOptions = {
+      collection: 'Pages',
+      getMode: () => 'published',
+    };
+    const blockedDraftVer = await renderRoute(rootConfig, lockedOptions, {
+      slug: 'about',
+      query: {preview: 'true', version: 'draft'},
+    });
+    expect(blockedDraftVer.notFound).toBe(true);
+
+    const blockedStoredVer = await renderRoute(rootConfig, lockedOptions, {
+      slug: 'about',
+      query: {preview: 'true', version: '4000'},
+    });
+    expect(blockedStoredVer.notFound).toBe(true);
+
+    const blockedPreviewOnly = await renderRoute(
+      rootConfig,
+      {...lockedOptions, previewOnly: true},
+      {slug: 'about', query: {preview: 'true', mode: 'published'}}
+    );
+    expect(blockedPreviewOnly.notFound).toBe(true);
+
+    // A custom `getMode` that delegates to `getMode(req)` allows both
+    // `?version=<id>` and `previewOnly` with `?preview=true&mode=published`.
+    const delegatingOptions: CreateRouteOptions = {
+      collection: 'Pages',
+      previewOnly: true,
+      getMode: (req) => getMode(req),
+    };
+    const allowedStoredVer = await renderRoute(rootConfig, delegatingOptions, {
+      slug: 'about',
+      query: {preview: 'true', version: '4000'},
+    });
+    expect(allowedStoredVer.rendered).toBe(true);
+    expect(allowedStoredVer.props.doc.fields.title).toBe('Version 4000');
+
+    const allowedPubPreview = await renderRoute(rootConfig, delegatingOptions, {
+      slug: 'about',
+      query: {preview: 'true', mode: 'published'},
+    });
+    expect(allowedPubPreview.rendered).toBe(true);
+    expect(allowedPubPreview.props.doc.fields.title).toBe(
+      'Title for Pages/about'
+    );
   });
 });

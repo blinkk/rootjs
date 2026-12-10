@@ -1045,6 +1045,10 @@ export class RootCMSClient {
   /**
    * Retrieves a specific version of a doc (`'draft'`, `'published'`, or a
    * Firestore version document ID under `Drafts/<slug>/Versions/<versionId>`).
+   *
+   * NOTE: Performs no user authentication or role check itself. Any HTTP
+   * handler exposing version reads must sit behind `cmsPlugin()`'s
+   * `?preview=true` login middleware or `requireCmsLogin()`.
    */
   async getDocVersion<T = Doc>(
     collectionId: string,
