@@ -7,14 +7,19 @@ import {
   type SnapshotViewport,
 } from '../../../../../shared/snapshots.js';
 import {usePageTitle} from '../../../../hooks/usePageTitle.js';
+import {useQueryParam} from '../../../../hooks/useQueryParam.js';
 import {Badge} from '../../../../primitives/Badge/Badge.js';
 import {Button} from '../../../../primitives/Button/Button.js';
 import {IconButton} from '../../../../primitives/IconButton/IconButton.js';
 import {SegmentedControl} from '../../../../primitives/SegmentedControl/SegmentedControl.js';
 import {Select} from '../../../../primitives/Select/Select.js';
+import {Spinner} from '../../../../primitives/Spinner/Spinner.js';
 import {type CMSDoc, cmsReadDocVersion} from '../../../documents/doc.js';
 import {ScaledLiveIframe} from '../../components/ScaledLiveIframe/ScaledLiveIframe.js';
-import {VisualDiffViewer} from '../../components/VisualDiffViewer/VisualDiffViewer.js';
+import {
+  type VisualDiffMode,
+  VisualDiffViewer,
+} from '../../components/VisualDiffViewer/VisualDiffViewer.js';
 import {buildVersionPreviewUrl, splitDocId} from '../../snapshots-utils.js';
 
 export type VersionPreviewMode = 'page' | 'compare-draft' | 'compare-published';
@@ -68,6 +73,29 @@ function parseQueryTarget(query: Record<string, unknown>): {
   };
 }
 
+function parsePreviewMode(raw: string): VersionPreviewMode {
+  if (raw === 'compare-draft' || raw === 'compare-published') {
+    return raw;
+  }
+  return 'page';
+}
+
+function parsePreviewDevice(raw: string): PreviewDevice {
+  if (
+    raw === 'full' ||
+    raw === 'desktop' ||
+    raw === 'tablet' ||
+    raw === 'mobile'
+  ) {
+    return raw;
+  }
+  return 'full';
+}
+
+function parseDiffMode(raw: string): VisualDiffMode {
+  return raw === 'swipe' ? 'swipe' : 'side-by-side';
+}
+
 /**
  * Full-screen version preview page (`/cms/preview?doc=<docId>&version=<id>`)
  * with a pinned top toolbar for toggling between the whole-page preview and
@@ -78,15 +106,32 @@ export function VersionPreviewPage() {
   const {docId, versionId} = useMemo(() => parseQueryTarget(query), [query]);
   const {collectionId, slug} = useMemo(() => splitDocId(docId), [docId]);
 
-  const initialMode: VersionPreviewMode =
-    query.mode === 'compare-draft' || query.mode === 'compare-published'
-      ? query.mode
-      : 'page';
-
-  const [viewMode, setViewMode] = useState<VersionPreviewMode>(initialMode);
-  const [device, setDevice] = useState<PreviewDevice>('full');
-  const [selectedLocale, setSelectedLocale] = useState<string>('');
-  const [loadingDocs, setLoadingDocs] = useState<boolean>(false);
+  const [viewMode, setViewMode] = useQueryParam<VersionPreviewMode>(
+    'mode',
+    'page',
+    {
+      replace: true,
+      deserialize: parsePreviewMode,
+    }
+  );
+  const [device, setDevice] = useQueryParam<PreviewDevice>('viewport', 'full', {
+    replace: true,
+    deserialize: parsePreviewDevice,
+  });
+  const [diffMode, setDiffMode] = useQueryParam<VisualDiffMode>(
+    'diff',
+    'side-by-side',
+    {
+      replace: true,
+      deserialize: parseDiffMode,
+    }
+  );
+  const [selectedLocale, setSelectedLocale] = useQueryParam<string>(
+    'locale',
+    '',
+    {replace: true}
+  );
+  const [loadedKey, setLoadedKey] = useState<string>('');
   const [targetDoc, setTargetDoc] = useState<CMSDoc | null>(null);
   const [draftDoc, setDraftDoc] = useState<CMSDoc | null>(null);
   const [publishedDoc, setPublishedDoc] = useState<CMSDoc | null>(null);
@@ -96,13 +141,14 @@ export function VersionPreviewPage() {
   const validParams = Boolean(
     collectionId && slug && isValidVersionId(versionId)
   );
+  const targetKey = validParams ? `${docId}@${versionId}` : '';
+  const loadingDocs = Boolean(targetKey && loadedKey !== targetKey);
 
   useEffect(() => {
-    if (!validParams) {
+    if (!validParams || !targetKey) {
       return;
     }
     let cancelled = false;
-    setLoadingDocs(true);
     Promise.all([
       cmsReadDocVersion(docId, versionId).catch(() => null),
       versionId === 'draft'
@@ -118,12 +164,12 @@ export function VersionPreviewPage() {
       setTargetDoc(target);
       setDraftDoc(versionId === 'draft' ? target : draft);
       setPublishedDoc(versionId === 'published' ? target : published);
-      setLoadingDocs(false);
+      setLoadedKey(targetKey);
     });
     return () => {
       cancelled = true;
     };
-  }, [docId, versionId, validParams]);
+  }, [docId, versionId, validParams, targetKey]);
 
   const locales = useMemo(() => {
     const set = new Set<string>();
@@ -201,6 +247,9 @@ export function VersionPreviewPage() {
     }
   }, [viewMode, canCompareDraft, canComparePublished, loadingDocs]);
 
+  const diffViewport: SnapshotViewport = device === 'full' ? 'desktop' : device;
+  const waitingForCompareOrder =
+    viewMode === 'compare-published' && loadingDocs && versionId !== 'draft';
   // Order the two versions chronologically so the older state is on the left.
   const compareTargets = useMemo(() => {
     if (viewMode === 'compare-draft') {
@@ -382,9 +431,13 @@ export function VersionPreviewPage() {
               />
             </div>
           )
+        ) : waitingForCompareOrder ? (
+          <div className="VersionPreviewPage__loading flex flex-1 flex-col items-center justify-center gap-2 p-8 text-sm text-muted">
+            <Spinner size="md" label={null} />
+            <span>Loading versions…</span>
+          </div>
         ) : (
           <VisualDiffViewer
-            key={viewMode}
             fullHeight
             className="p-3"
             left={compareTargets.left}
@@ -392,6 +445,12 @@ export function VersionPreviewPage() {
             leftLabel={compareTargets.leftLabel}
             rightLabel={compareTargets.rightLabel}
             locales={locales}
+            mode={diffMode}
+            onModeChange={setDiffMode}
+            viewport={diffViewport}
+            onViewportChange={setDevice}
+            locale={effectiveLocale}
+            onLocaleChange={setSelectedLocale}
           />
         )}
       </main>

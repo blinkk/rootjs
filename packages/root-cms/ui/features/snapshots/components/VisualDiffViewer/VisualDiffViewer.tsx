@@ -40,6 +40,18 @@ export interface VisualDiffViewerProps {
   deferLoad?: boolean;
   /** When true (e.g. on full-screen VersionPreviewPage), expands panes to fill parent flex height instead of `75vh`. */
   fullHeight?: boolean;
+  /** Controlled visual diff view mode (`side-by-side` | `swipe`). */
+  mode?: VisualDiffMode;
+  /** Called when the user switches the visual diff view mode. */
+  onModeChange?: (mode: VisualDiffMode) => void;
+  /** Controlled preview viewport (`desktop` | `tablet` | `mobile`). */
+  viewport?: SnapshotViewport;
+  /** Called when the user switches the preview viewport. */
+  onViewportChange?: (viewport: SnapshotViewport) => void;
+  /** Controlled preview locale (`''` for default). */
+  locale?: string;
+  /** Called when the user selects a preview locale. */
+  onLocaleChange?: (locale: string) => void;
 }
 
 const MODE_OPTIONS: Array<{value: VisualDiffMode; label: string}> = [
@@ -63,15 +75,53 @@ const BOUNDED_SCROLL_STYLE = {maxHeight: '75vh'} as const;
  * in Side-by-side (with synchronized scrolling) or Swipe slider mode.
  */
 export function VisualDiffViewer(props: VisualDiffViewerProps) {
-  const [mode, setMode] = useState<VisualDiffMode>('side-by-side');
-  const [viewport, setViewport] = useState<SnapshotViewport>('desktop');
-  const [selectedLocale, setSelectedLocale] = useState<string>('');
+  const [uncontrolledMode, setUncontrolledMode] =
+    useState<VisualDiffMode>('side-by-side');
+  const [uncontrolledViewport, setUncontrolledViewport] =
+    useState<SnapshotViewport>('desktop');
+  const [uncontrolledLocale, setUncontrolledLocale] = useState<string>('');
   const [sliderPos, setSliderPos] = useState<number>(50);
   const [syncScroll, setSyncScroll] = useState<boolean>(true);
   const [hasLoaded, setHasLoaded] = useState<boolean>(!props.deferLoad);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<VisualDiffResult | null>(null);
+
+  const mode = props.mode ?? uncontrolledMode;
+  const viewport = props.viewport ?? uncontrolledViewport;
+  const selectedLocale = props.locale ?? uncontrolledLocale;
+
+  const {onModeChange, onViewportChange, onLocaleChange} = props;
+
+  const handleModeChange = useCallback(
+    (next: VisualDiffMode) => {
+      if (props.mode === undefined) {
+        setUncontrolledMode(next);
+      }
+      onModeChange?.(next);
+    },
+    [props.mode, onModeChange]
+  );
+
+  const handleViewportChange = useCallback(
+    (next: SnapshotViewport) => {
+      if (props.viewport === undefined) {
+        setUncontrolledViewport(next);
+      }
+      onViewportChange?.(next);
+    },
+    [props.viewport, onViewportChange]
+  );
+
+  const handleLocaleChange = useCallback(
+    (next: string) => {
+      if (props.locale === undefined) {
+        setUncontrolledLocale(next);
+      }
+      onLocaleChange?.(next);
+    },
+    [props.locale, onLocaleChange]
+  );
 
   const resultRef = useRef<VisualDiffResult | null>(null);
   const captureSeqRef = useRef(0);
@@ -289,14 +339,16 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
             aria-label="Visual diff view mode"
             size="xs"
             value={mode}
-            onValueChange={(val) => setMode(val as VisualDiffMode)}
+            onValueChange={(val) => handleModeChange(val as VisualDiffMode)}
             data={MODE_OPTIONS}
           />
           <SegmentedControl
             aria-label="Preview viewport"
             size="xs"
             value={viewport}
-            onValueChange={(val) => setViewport(val as SnapshotViewport)}
+            onValueChange={(val) =>
+              handleViewportChange(val as SnapshotViewport)
+            }
             data={VIEWPORT_OPTIONS}
           />
           {localeOptions.length > 0 && (
@@ -305,7 +357,7 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
               size="xs"
               data={localeOptions}
               value={effectiveLocale}
-              onValueChange={(val) => setSelectedLocale(val ?? '')}
+              onValueChange={(val) => handleLocaleChange(val ?? '')}
               className="VisualDiffViewer__localeSelect"
             />
           )}
