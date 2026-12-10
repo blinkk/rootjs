@@ -29,6 +29,7 @@ import {
   type VisualDiffRegionKind,
   type VisualDiffResult,
 } from '../../visual-diff.js';
+import {ScaledLiveIframe} from '../ScaledLiveIframe/ScaledLiveIframe.js';
 
 export type VisualDiffMode = 'side-by-side' | 'swipe' | 'highlights' | 'live';
 
@@ -74,87 +75,6 @@ function formatRegionKindLabel(kind: VisualDiffRegionKind): string {
     return 'Removed';
   }
   return 'Modified';
-}
-
-interface ScaledLiveIframeProps {
-  url: string;
-  title: string;
-  viewportWidth: number;
-  viewportHeight: number;
-  iframeRef: {current: HTMLIFrameElement | null};
-  onIframeLoad: () => void;
-}
-
-/**
- * Renders a live preview `<iframe>` at its true device resolution
- * (`viewportWidth x viewportHeight` CSS pixels) and scales it down with CSS
- * `transform: scale(...)` to fit the available column width, matching the doc
- * editor's device preview behavior.
- */
-function ScaledLiveIframe(props: ScaledLiveIframeProps) {
-  const {url, title, viewportWidth, viewportHeight, iframeRef, onIframeLoad} =
-    props;
-  const hostRef = useRef<HTMLDivElement | null>(null);
-  const [availableWidth, setAvailableWidth] = useState<number>(0);
-
-  useEffect(() => {
-    const el = hostRef.current;
-    if (!el) {
-      return;
-    }
-    const updateWidth = () => {
-      const next = el.clientWidth;
-      if (next > 0) {
-        setAvailableWidth(next);
-      }
-    };
-    updateWidth();
-    if (typeof ResizeObserver === 'undefined') {
-      return;
-    }
-    const observer = new ResizeObserver(() => {
-      updateWidth();
-    });
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-    };
-  }, []);
-
-  const scale =
-    availableWidth > 0 ? Math.min(1, availableWidth / viewportWidth) : 1;
-  const scaledWidth = Math.max(1, Math.round(viewportWidth * scale));
-  const scaledHeight = Math.max(1, Math.round(viewportHeight * scale));
-
-  return (
-    <div
-      ref={hostRef}
-      className="VisualDiffViewer__liveScaleHost flex w-full justify-center"
-    >
-      <div
-        className="VisualDiffViewer__liveScaleWrap relative overflow-hidden rounded-sm border border-border bg-surface shadow-xs"
-        style={{
-          width: `${scaledWidth}px`,
-          height: `${scaledHeight}px`,
-        }}
-      >
-        <iframe
-          ref={iframeRef}
-          src={url}
-          title={title}
-          onLoad={onIframeLoad}
-          className="VisualDiffViewer__iframe block border-0 bg-surface"
-          style={{
-            width: `${viewportWidth}px`,
-            height: `${viewportHeight}px`,
-            maxWidth: 'none',
-            transform: `scale(${scale})`,
-            transformOrigin: '0 0',
-          }}
-        />
-      </div>
-    </div>
-  );
 }
 
 /**

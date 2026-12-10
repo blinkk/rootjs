@@ -11,6 +11,7 @@ import {SegmentedControl} from '../../../../primitives/SegmentedControl/Segmente
 import {Tooltip} from '../../../../primitives/Tooltip/Tooltip.js';
 import type {Version} from '../../../documents/doc.js';
 import {buildVersionPreviewUrl, splitDocId} from '../../snapshots-utils.js';
+import {ScaledLiveIframe} from '../ScaledLiveIframe/ScaledLiveIframe.js';
 
 export type VersionSnapshotTab = 'desktop' | 'mobile' | 'live';
 
@@ -216,22 +217,17 @@ export function VersionSnapshotModal(props: VersionSnapshotModalProps) {
           <div className="VersionSnapshotModal__viewport overflow-auto rounded-md border border-border bg-surface-hover p-4">
             {tab === 'live' ? (
               liveUrl ? (
-                <div
-                  className="VersionSnapshotModal__liveFrame mx-auto w-full"
-                  style={{
-                    maxWidth:
-                      liveViewport === 'mobile'
-                        ? `${SNAPSHOT_VIEWPORT_DIMENSIONS.mobile.width}px`
-                        : `${SNAPSHOT_VIEWPORT_DIMENSIONS.desktop.width}px`,
-                  }}
-                >
-                  <iframe
-                    src={liveUrl}
-                    title="Version live preview"
-                    className="VersionSnapshotModal__iframe block w-full rounded-sm border border-border bg-surface shadow-xs"
-                    style={{height: '560px'}}
-                  />
-                </div>
+                <ScaledLiveIframe
+                  url={liveUrl}
+                  title="Version live preview"
+                  viewportWidth={
+                    SNAPSHOT_VIEWPORT_DIMENSIONS[liveViewport].width
+                  }
+                  viewportHeight={
+                    SNAPSHOT_VIEWPORT_DIMENSIONS[liveViewport].height
+                  }
+                  className="VersionSnapshotModal__liveFrame"
+                />
               ) : (
                 <div className="VersionSnapshotModal__empty py-8 text-center text-sm text-muted">
                   No preview URL is configured for this collection.
