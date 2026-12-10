@@ -83,16 +83,24 @@ async function processNextBatch() {
           viewport: 'desktop',
         });
         const thumbCanvas = await createThumbnailCanvas(desktopCapture.canvas);
+        const thumbWidth = thumbCanvas.width;
+        const thumbHeight = thumbCanvas.height;
         const [desktopBlob, thumbBlob] = await Promise.all([
           canvasToSnapshotBlob(desktopCapture.canvas),
           canvasToSnapshotBlob(thumbCanvas),
         ]);
+        desktopCapture.canvas.width = 0;
+        desktopCapture.canvas.height = 0;
+        thumbCanvas.width = 0;
+        thumbCanvas.height = 0;
 
         const mobileCapture = await capturePreviewUrlToCanvas({
           url,
           viewport: 'mobile',
         });
         const mobileBlob = await canvasToSnapshotBlob(mobileCapture.canvas);
+        mobileCapture.canvas.width = 0;
+        mobileCapture.canvas.height = 0;
 
         const [thumbKey, desktopKey, mobileKey] = await Promise.all([
           uploadSnapshotBlob(thumbBlob),
@@ -105,8 +113,8 @@ async function processNextBatch() {
           capturedAt: Date.now(),
           thumbnail: {
             key: thumbKey,
-            width: thumbCanvas.width,
-            height: thumbCanvas.height,
+            width: thumbWidth,
+            height: thumbHeight,
           },
           desktop: {
             key: desktopKey,

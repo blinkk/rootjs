@@ -153,11 +153,22 @@ export async function computeVisualDiff(options: {
   });
 
   const diff = await diffCanvases(left.canvas, right.canvas);
+  left.canvas.width = 0;
+  left.canvas.height = 0;
+  right.canvas.width = 0;
+  right.canvas.height = 0;
+
   const [beforeBlob, afterBlob, diffBlob] = await Promise.all([
     canvasToSnapshotBlob(diff.leftNormalized),
     canvasToSnapshotBlob(diff.rightNormalized),
     canvasToSnapshotBlob(diff.diffCanvas),
   ]);
+  diff.leftNormalized.width = 0;
+  diff.leftNormalized.height = 0;
+  diff.rightNormalized.width = 0;
+  diff.rightNormalized.height = 0;
+  diff.diffCanvas.width = 0;
+  diff.diffCanvas.height = 0;
 
   const beforeUrl = URL.createObjectURL(beforeBlob);
   const afterUrl = URL.createObjectURL(afterBlob);
