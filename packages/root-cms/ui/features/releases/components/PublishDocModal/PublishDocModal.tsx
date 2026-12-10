@@ -8,6 +8,7 @@ import {
   IconCircleX,
   IconGitCompare,
   IconPackage,
+  IconPhoto,
   IconPlayerPlay,
   IconRobot,
   IconRocket,
@@ -38,11 +39,16 @@ import {
   useAiSummary,
 } from '../../../ai/components/AiSummary/AiSummary.js';
 import {DocPreviewCard} from '../../../collections/components/DocPreviewCard/DocPreviewCard.js';
-import {DocDiffViewer} from '../../../documents/components/DocDiffViewer/DocDiffViewer.js';
+import {
+  type DocDiffView,
+  DocDiffViewer,
+} from '../../../documents/components/DocDiffViewer/DocDiffViewer.js';
 import {DocIdBadge} from '../../../documents/components/DocIdBadge/DocIdBadge.js';
 import {getDocFromCacheOrFetch} from '../../../documents/doc-cache.js';
 import {cmsPublishDoc, cmsScheduleDoc} from '../../../documents/doc.js';
 import {extractReferenceDocIds} from '../../../documents/references.js';
+import {enqueuePublishSnapshots} from '../../../snapshots/snapshot-queue.js';
+import {testCollectionSupportsSnapshots} from '../../../snapshots/snapshots-utils.js';
 import {useCurrentUserPermissions} from '../../../users/useCurrentUserPermissions.js';
 import {
   getCollectionPublishChecks,
@@ -172,10 +178,13 @@ export function PublishDocModal(
   async function publish(decision: PublishChecksDecision) {
     try {
       setLoading(true);
-      await cmsPublishDoc(props.docId, {
+      const versionId = await cmsPublishDoc(props.docId, {
         publishMessage: publishMessage.trim() || undefined,
         checksAudit: decision.audit || undefined,
       });
+      if (versionId) {
+        enqueuePublishSnapshots([{docId: props.docId, versionId}]);
+      }
       showNotification({
         title: 'Published!',
         color: 'green',
@@ -750,7 +759,11 @@ function Row(props: {
 function ChangesPanel(props: {docId: string; aiAvailable: boolean}) {
   const docId = props.docId;
   const [diffOpen, setDiffOpen] = useState(false);
+  const [diffInitialView, setDiffInitialView] = useState<
+    DocDiffView | undefined
+  >(undefined);
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const supportsVisual = testCollectionSupportsSnapshots(docId.split('/')[0]);
   // Kept here rather than in the summary modal so that closing and reopening
   // the modal shows the same summary instead of running Root AI again.
   const aiSummary = useAiSummary({
@@ -775,11 +788,35 @@ function ChangesPanel(props: {docId: string; aiAvailable: boolean}) {
         label="Diff"
         message="Compare the draft to the published version."
         action={
-          <Button size="xs" onClick={() => setDiffOpen(true)}>
+          <Button
+            size="xs"
+            onClick={() => {
+              setDiffInitialView('changes');
+              setDiffOpen(true);
+            }}
+          >
             View diff
           </Button>
         }
       />
+      {supportsVisual && (
+        <Row
+          icon={<IconPhoto size={16} stroke={1.75} />}
+          label="Visual diff"
+          message="Compare before and after screenshots of the page."
+          action={
+            <Button
+              size="xs"
+              onClick={() => {
+                setDiffInitialView('visual');
+                setDiffOpen(true);
+              }}
+            >
+              Visual diff
+            </Button>
+          }
+        />
+      )}
       {props.aiAvailable && (
         <Row
           icon={<IconRobot size={16} stroke={1.75} />}
@@ -801,13 +838,19 @@ function ChangesPanel(props: {docId: string; aiAvailable: boolean}) {
             Changes to {docId}
           </ModalTitle>
         }
-        size="min(calc(100% - 32px), 900px)"
+        size={
+          supportsVisual
+            ? 'min(calc(100% - 32px), 1080px)'
+            : 'min(calc(100% - 32px), 900px)'
+        }
       >
         <DocDiffViewer
+          key={diffInitialView || 'default'}
           className="PublishDocModal__diff"
           diffClassName="min-h-0"
           left={{docId, versionId: 'published'}}
           right={{docId, versionId: 'draft'}}
+          initialView={diffInitialView}
           showExpandButton={true}
           showAiSummary={false}
         />

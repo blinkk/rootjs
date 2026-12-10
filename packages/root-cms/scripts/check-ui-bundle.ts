@@ -20,6 +20,8 @@ const BANNED_PACKAGES = [
   'ai',
   'lexical',
   'marked',
+  'modern-screenshot',
+  'pixelmatch',
   'sanitize-html',
   'zod',
 ];

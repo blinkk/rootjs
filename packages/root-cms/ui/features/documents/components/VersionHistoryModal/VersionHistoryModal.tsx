@@ -6,6 +6,8 @@ import {
 } from '@tabler/icons-preact';
 import {QueryDocumentSnapshot} from 'firebase/firestore';
 import {useEffect, useRef, useState} from 'preact/hooks';
+import {getSnapshotImageUrl} from '../../../../../shared/snapshots.js';
+import {lazyComponent} from '../../../../app/lazy-component.js';
 import {Text} from '../../../../components/Text/Text.js';
 import {Button} from '../../../../primitives/Button/Button.js';
 import {Checkbox} from '../../../../primitives/Checkbox/Checkbox.js';
@@ -25,6 +27,7 @@ import {showNotification} from '../../../../primitives/Toast/toastStore.js';
 import {notifyErrors} from '../../../../utils/notifications.js';
 import {withTimeout} from '../../../../utils/with-timeout.js';
 import {useCopyDocModal} from '../../../collections/components/CopyDocModal/useCopyDocModal.js';
+import {testCollectionSupportsSnapshots} from '../../../snapshots/snapshots-utils.js';
 import {
   Version,
   cmsListVersions,
@@ -38,6 +41,12 @@ import {
 } from './useVersionHistoryModal.js';
 
 const PAGE_SIZE = 50;
+
+const VersionSnapshotModal = lazyComponent(() =>
+  import('../../../snapshots/components/VersionSnapshotModal/VersionSnapshotModal.js').then(
+    (m) => m.VersionSnapshotModal
+  )
+);
 
 export interface VersionHistoryModalProps {
   [key: string]: unknown;
@@ -57,8 +66,12 @@ export function VersionHistoryModal(
   const [selectedVersions, setSelectedVersions] = useState<string[]>([]);
   const [showPublishedOnly, setShowPublishedOnly] = useState(false);
   const [openTooltip, setOpenTooltip] = useState<string | null>(null);
+  const [previewVersion, setPreviewVersion] = useState<Version | null>(null);
   const cursorRef = useRef<QueryDocumentSnapshot | null>(null);
   const copyDocModal = useCopyDocModal({fromDocId: docId});
+  const supportsSnapshots = testCollectionSupportsSnapshots(
+    docId.split('/')[0]
+  );
 
   const dateFormat = new Intl.DateTimeFormat('en-US', {
     year: 'numeric',
@@ -254,6 +267,9 @@ export function VersionHistoryModal(
                 <TableHeaderCell className="w-10">
                   <span className="sr-only">Select</span>
                 </TableHeaderCell>
+                {supportsSnapshots && (
+                  <TableHeaderCell className="w-20">snapshot</TableHeaderCell>
+                )}
                 <TableHeaderCell>modified at</TableHeaderCell>
                 <TableHeaderCell className="hidden sm:table-cell">
                   modified by
@@ -279,9 +295,20 @@ export function VersionHistoryModal(
                   tag.startsWith('release:')
                 );
                 const releaseId = releaseTag?.replace('release:', '');
+                const thumbKey =
+                  version.snapshots?.thumbnail?.key ||
+                  version.snapshots?.desktop?.key;
 
                 const buttons = (
                   <div className="VersionHistoryModal__versions__buttons flex flex-wrap gap-2">
+                    {supportsSnapshots && (
+                      <Button
+                        size="xs"
+                        onClick={() => setPreviewVersion(version)}
+                      >
+                        preview
+                      </Button>
+                    )}
                     {!isDraft && (
                       <>
                         <Button size="xs" onClick={() => restore(version)}>
@@ -309,6 +336,34 @@ export function VersionHistoryModal(
                         className="VersionHistoryModal__versions__checkbox"
                       />
                     </TableCell>
+                    {supportsSnapshots && (
+                      <TableCell>
+                        {thumbKey ? (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewVersion(version)}
+                            aria-label={`Preview snapshot for ${modifiedAt}`}
+                            className="VersionHistoryModal__snapshotThumb group relative block h-11 w-16 cursor-pointer overflow-hidden rounded-sm border border-solid border-border bg-surface-hover p-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus"
+                          >
+                            <img
+                              src={getSnapshotImageUrl(thumbKey)}
+                              alt=""
+                              loading="lazy"
+                              className="block size-full object-cover object-top"
+                            />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewVersion(version)}
+                            aria-label={`Open live preview for ${modifiedAt}`}
+                            className="VersionHistoryModal__snapshotLive flex h-11 w-16 cursor-pointer items-center justify-center rounded-sm border border-dashed border-border-strong bg-surface-hover p-0 font-sans text-xs font-medium text-muted hover:border-info hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus"
+                          >
+                            Live
+                          </button>
+                        )}
+                      </TableCell>
+                    )}
                     <TableCell>
                       <div className="VersionHistoryModal__versions__modifiedAt flex items-center gap-1">
                         <Text
@@ -386,7 +441,7 @@ export function VersionHistoryModal(
                         <Text size="body-sm" className="text-muted">
                           {version.sys.modifiedBy}
                         </Text>
-                        {!isDraft && buttons}
+                        {(!isDraft || supportsSnapshots) && buttons}
                       </div>
                     </TableCell>
                     <TableCell className="hidden sm:table-cell">
@@ -408,6 +463,18 @@ export function VersionHistoryModal(
             </div>
           )}
         </>
+      )}
+      {supportsSnapshots && (
+        <VersionSnapshotModal
+          open={Boolean(previewVersion)}
+          onClose={() => setPreviewVersion(null)}
+          docId={docId}
+          version={previewVersion}
+          onRestore={(v) => {
+            setPreviewVersion(null);
+            restore(v);
+          }}
+        />
       )}
     </div>
   );

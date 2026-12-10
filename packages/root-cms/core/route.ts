@@ -38,6 +38,11 @@ import {resolveLocaleFallbacks} from '../shared/locale-fallbacks.js';
 import {resolveLocalizedValues} from '../shared/localized-values.js';
 import {normalizeSlug} from '../shared/slug.js';
 import {
+  PREVIEW_MODE_HEADER,
+  formatPreviewModeHeader,
+  isValidVersionId,
+} from '../shared/snapshots.js';
+import {
   BatchRequest,
   BatchResponse,
   DocMode,
@@ -763,9 +768,52 @@ export function createRoute(options: CreateRouteOptions): Route {
    * it references, and `options.fetchData`. Translations are loaded
    * separately with `loadTranslations()` once the locale is known.
    */
-  async function loadContent(routeContext: RouteContext) {
-    const {cmsClient, mode, slug} = routeContext;
+  async function loadContent(
+    routeContext: RouteContext,
+    versionId?: string | null
+  ) {
+    const {cmsClient, slug} = routeContext;
     const docId = getDocId(slug);
+    if (versionId !== null && versionId !== undefined) {
+      const doc = await cmsClient.getDocVersion<RootCMSDoc & {tags?: string[]}>(
+        options.collection,
+        slug,
+        versionId
+      );
+      const mode: DocMode =
+        versionId === 'published' || Boolean(doc?.tags?.includes('published'))
+          ? 'published'
+          : 'draft';
+      routeContext.mode = mode;
+      if (doc) {
+        routeContext.doc = doc;
+      }
+      const batchRequest = cmsClient.createBatchRequest({
+        mode,
+        translate: true,
+      });
+      if (!doc) {
+        return {
+          doc: null,
+          data: {},
+          batchRequest,
+          batchResponse: undefined as any,
+          referencedDocIds: [],
+        };
+      }
+      if (options.batchRequest) {
+        await options.batchRequest(batchRequest, routeContext);
+      }
+      const [batchResponse, referencedDocIds, data] = await Promise.all([
+        batchRequest.fetchContent(),
+        getReferencedDocIds(cmsClient, docId, mode),
+        fetchData(routeContext),
+      ]);
+      routeContext.batchResponse = batchResponse;
+      return {doc, data, batchRequest, batchResponse, referencedDocIds};
+    }
+
+    const {mode} = routeContext;
     const batchRequest = cmsClient.createBatchRequest({mode, translate: true});
     if (options.batchRequest) {
       await options.batchRequest(batchRequest, routeContext);
@@ -991,8 +1039,23 @@ export function createRoute(options: CreateRouteOptions): Route {
         return ctx.render404();
       };
 
-      const mode = await (options.getMode || getMode)(req);
-      const cmsClient = getCmsClient(req.rootConfig, mode);
+      const isPreview = String(req.query.preview) === 'true';
+      const versionParam = isPreview
+        ? getFirstQueryParam(req, 'version')
+        : null;
+      if (versionParam !== null && !isValidVersionId(versionParam)) {
+        return render404();
+      }
+      const initialMode: DocMode =
+        versionParam !== null
+          ? versionParam === 'published'
+            ? 'published'
+            : 'draft'
+          : await (options.getMode || getMode)(req);
+      const cmsClient = getCmsClient(
+        req.rootConfig,
+        isPreview ? 'draft' : initialMode
+      );
       req.cmsClient = cmsClient;
       const slug = resolveSlug(ctx.params);
       // Ignore slugs with `--` and `.` in it, these generally should not be
@@ -1002,24 +1065,34 @@ export function createRoute(options: CreateRouteOptions): Route {
       }
 
       // For previewOnly routes, render the 404 page if ?preview=true is not
-      // in the URL.
-      if (options.previewOnly && mode !== 'draft') {
+      // in the URL (unless a custom getMode() returned "draft").
+      if (options.previewOnly && !isPreview && initialMode !== 'draft') {
         return render404();
+      }
+
+      if (isPreview) {
+        res.setHeader(
+          PREVIEW_MODE_HEADER,
+          formatPreviewModeHeader(
+            versionParam ? {versionId: versionParam} : initialMode
+          )
+        );
       }
 
       const routeContext: RouteContext = {
         req,
         slug,
-        mode,
+        mode: initialMode,
         cmsClient,
         params: ctx.params,
       };
 
-      const content = await loadContent(routeContext);
+      const content = await loadContent(routeContext, versionParam);
       const {doc, data} = content;
       if (!doc) {
         return notFound();
       }
+      const mode = routeContext.mode;
 
       const hl = getFirstQueryParam(req, 'hl');
 
@@ -1145,9 +1218,23 @@ export function createRoute(options: CreateRouteOptions): Route {
         return;
       }
 
-      if (options.disableCacheControl || mode === 'draft') {
-        // Never cache draft (preview) content in shared caches.
-        res.setHeader('cache-control', 'private');
+      if (isPreview) {
+        res.setHeader(
+          PREVIEW_MODE_HEADER,
+          formatPreviewModeHeader(
+            versionParam ? {versionId: versionParam} : mode
+          )
+        );
+      }
+
+      if (options.disableCacheControl || mode === 'draft' || isPreview) {
+        // Never cache draft or preview content in shared caches.
+        res.setHeader(
+          'cache-control',
+          versionParam !== null || (isPreview && mode === 'published')
+            ? 'private, no-store'
+            : 'private'
+        );
       } else {
         res.setHeader(
           'cache-control',
@@ -1310,4 +1397,72 @@ export async function getMode(req: Request): Promise<DocMode> {
     mode = 'published';
   }
   return mode;
+}
+
+/** Result returned by `getPreviewDoc()`. */
+export interface PreviewDocResult<T = RootCMSDoc> {
+  /** Resolved document, or `null` if not found or invalid version. */
+  doc: T | null;
+  /** Resolved publishing mode (`'draft'` or `'published'`). */
+  mode: DocMode;
+  /** Whether `?preview=true` was set on the request. */
+  isPreview: boolean;
+  /** Version ID from `?version=<id>`, when previewing a specific version. */
+  versionId?: string;
+}
+
+/**
+ * Resolves a CMS document for custom SSR handlers, supporting `?preview=true`,
+ * `?preview=true&mode=published`, and `?preview=true&version=<id>`.
+ *
+ * When `res` is provided and `?preview=true` is active, stamps
+ * `x-root-cms-preview` and `cache-control: private` on the response.
+ */
+export async function getPreviewDoc<T = RootCMSDoc>(
+  req: Request,
+  cmsClient: RootCMSClient,
+  collection: string,
+  slug: string,
+  res?: Response
+): Promise<PreviewDocResult<T>> {
+  const isPreview = String(req.query.preview) === 'true';
+  const versionParam = isPreview ? getFirstQueryParam(req, 'version') : null;
+  if (versionParam !== null) {
+    if (!isValidVersionId(versionParam)) {
+      if (res) {
+        res.setHeader('cache-control', 'private');
+      }
+      return {doc: null, mode: 'draft', isPreview: true};
+    }
+    const doc = await cmsClient.getDocVersion<T & {tags?: string[]}>(
+      collection,
+      slug,
+      versionParam
+    );
+    const mode: DocMode =
+      versionParam === 'published' || Boolean(doc?.tags?.includes('published'))
+        ? 'published'
+        : 'draft';
+    if (res) {
+      res.setHeader(
+        PREVIEW_MODE_HEADER,
+        formatPreviewModeHeader({versionId: versionParam})
+      );
+      res.setHeader('cache-control', 'private');
+    }
+    return {
+      doc: doc as T | null,
+      mode,
+      isPreview: true,
+      versionId: versionParam,
+    };
+  }
+
+  const mode = await getMode(req);
+  const doc = (await cmsClient.getDoc(collection, slug, {mode})) as T | null;
+  if (res && isPreview) {
+    res.setHeader(PREVIEW_MODE_HEADER, formatPreviewModeHeader(mode));
+    res.setHeader('cache-control', 'private');
+  }
+  return {doc, mode, isPreview};
 }

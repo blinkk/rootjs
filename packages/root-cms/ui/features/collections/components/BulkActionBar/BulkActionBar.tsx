@@ -48,6 +48,7 @@ import {
   computeDocScheduleConflicts,
 } from '../../../releases/schedule-conflicts.js';
 import {usePublishChecks} from '../../../releases/usePublishChecks.js';
+import {enqueuePublishSnapshots} from '../../../snapshots/snapshot-queue.js';
 import {useCurrentUserPermissions} from '../../../users/useCurrentUserPermissions.js';
 
 /** How many docs a bulk action writes at once. */
@@ -239,11 +240,13 @@ export function BulkActionBar(props: BulkActionBarProps) {
       loading: true,
       autoClose: false,
     });
+    let versionIds: Record<string, string>;
     try {
-      await cmsPublishDocs(ids, {
-        publishMessage: publishMessage.trim() || undefined,
-        checksAudit: decision.audit || undefined,
-      });
+      versionIds =
+        (await cmsPublishDocs(ids, {
+          publishMessage: publishMessage.trim() || undefined,
+          checksAudit: decision.audit || undefined,
+        })) || {};
     } catch (err) {
       console.error(err);
       updateNotification({
@@ -255,6 +258,12 @@ export function BulkActionBar(props: BulkActionBarProps) {
         autoClose: false,
       });
       return;
+    }
+    const snapshotEntries = Object.entries(versionIds).map(
+      ([docId, versionId]) => ({docId, versionId})
+    );
+    if (snapshotEntries.length > 0) {
+      enqueuePublishSnapshots(snapshotEntries);
     }
     updateNotification({
       id: notificationId,

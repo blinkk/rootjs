@@ -717,6 +717,11 @@ export type Collection = SchemaWithTypes & {
     };
     /** How the image fills its box: "cover" (default) crops, "contain" doesn't. */
     fit?: 'cover' | 'contain';
+    /**
+     * Whether visual snapshots and visual diffs are enabled for this
+     * collection. Defaults to `true` whenever `url` or `previewUrl` is set.
+     */
+    snapshots?: boolean;
   };
   /**
    * Regular expression used to validate document slugs. Should be provided as a

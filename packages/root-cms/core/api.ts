@@ -10,6 +10,7 @@ import {
   type PublishCheckLevel,
   type PublishCheckResult,
 } from '../shared/publish-checks.js';
+import {isValidSnapshotKey} from '../shared/snapshots.js';
 import {toTranslationLanguages} from '../shared/translation-languages.js';
 import {
   AiToolCallError,
@@ -59,6 +60,12 @@ import {
   stampSecurityRulesVersion,
 } from './security.js';
 import {CMS_VERSION} from './server-version.js';
+import {
+  SnapshotBucketPublicError,
+  SnapshotValidationError,
+  readSnapshotImage,
+  uploadSnapshotImage,
+} from './snapshots.js';
 import {type CMSTranslationService} from './translations.js';
 import {assertPublicHttpUrl, UnsafeUrlError} from './url-safety.js';
 
@@ -2474,4 +2481,146 @@ export function api(server: Server, options: ApiOptions) {
       res.status(500).json({success: false, error: err.message || 'UNKNOWN'});
     }
   }
+
+  /**
+   * Uploads a visual snapshot image (`image/webp` or `image/png`) to the
+   * configured private GCS bucket. Requires `ADMIN` or `EDITOR` role.
+   */
+  server.use(
+    '/cms/api/snapshots.upload',
+    async (req: Request, res: Response) => {
+      if (req.method !== 'POST') {
+        res.status(400).json({success: false, error: 'BAD_REQUEST'});
+        return;
+      }
+      if (!req.user?.email) {
+        res.status(401).json({success: false, error: 'UNAUTHORIZED'});
+        return;
+      }
+
+      const cmsClient = new RootCMSClient(req.rootConfig!);
+      const cmsConfig = cmsClient.cmsPlugin.getConfig();
+      const snapshotsBucket = cmsConfig.snapshots?.bucket?.trim();
+      if (!snapshotsBucket) {
+        res.status(400).json({
+          success: false,
+          error: 'Snapshots bucket is not configured',
+        });
+        return;
+      }
+
+      try {
+        const role = await cmsClient.getUserRole(req.user.email);
+        if (role !== 'ADMIN' && role !== 'EDITOR') {
+          res.status(403).json({success: false, error: 'FORBIDDEN'});
+          return;
+        }
+
+        const rawContentType = String(req.headers['content-type'] || '');
+        const contentType = rawContentType.split(';')[0].trim().toLowerCase();
+        if (contentType !== 'image/webp' && contentType !== 'image/png') {
+          res.status(400).json({success: false, error: 'INVALID_CONTENT_TYPE'});
+          return;
+        }
+        if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+          res.status(400).json({success: false, error: 'EMPTY_BODY'});
+          return;
+        }
+
+        const result = await uploadSnapshotImage({
+          app: cmsClient.app,
+          bucketName: snapshotsBucket,
+          siteId: cmsClient.projectId,
+          bytes: req.body,
+          contentType,
+        });
+        res.status(200).json({
+          success: true,
+          key: result.key,
+          byteSize: result.byteSize,
+        });
+      } catch (err: any) {
+        if (
+          err instanceof SnapshotBucketPublicError ||
+          err instanceof SnapshotValidationError
+        ) {
+          res.status(400).json({success: false, error: err.message});
+          return;
+        }
+        console.error(err?.stack || err);
+        res.status(500).json({success: false, error: 'UNKNOWN'});
+      }
+    }
+  );
+
+  /**
+   * Streams a persisted visual snapshot image from the private GCS bucket.
+   * Requires any signed-in CMS project role (`VIEWER` or above).
+   */
+  server.use(
+    '/cms/api/snapshots.image',
+    async (req: Request, res: Response) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.status(400).json({success: false, error: 'BAD_REQUEST'});
+        return;
+      }
+      if (!req.user?.email) {
+        res.status(401).json({success: false, error: 'UNAUTHORIZED'});
+        return;
+      }
+
+      const cmsClient = new RootCMSClient(req.rootConfig!);
+      const cmsConfig = cmsClient.cmsPlugin.getConfig();
+      const snapshotsBucket = cmsConfig.snapshots?.bucket?.trim();
+      if (!snapshotsBucket) {
+        res.status(404).json({success: false, error: 'NOT_FOUND'});
+        return;
+      }
+
+      try {
+        const role = await cmsClient.getUserRole(req.user.email);
+        if (
+          role !== 'ADMIN' &&
+          role !== 'EDITOR' &&
+          role !== 'CONTRIBUTOR' &&
+          role !== 'VIEWER'
+        ) {
+          res.status(403).json({success: false, error: 'FORBIDDEN'});
+          return;
+        }
+
+        const key = String(req.query.key || '');
+        if (!isValidSnapshotKey(key)) {
+          res.status(400).json({success: false, error: 'INVALID_KEY'});
+          return;
+        }
+
+        const image = await readSnapshotImage({
+          app: cmsClient.app,
+          bucketName: snapshotsBucket,
+          siteId: cmsClient.projectId,
+          key,
+        });
+        if (!image) {
+          res.status(404).json({success: false, error: 'NOT_FOUND'});
+          return;
+        }
+
+        res.setHeader('Content-Type', image.contentType);
+        res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.status(200).end(image.bytes);
+      } catch (err: any) {
+        if (
+          err instanceof SnapshotBucketPublicError ||
+          err instanceof SnapshotValidationError
+        ) {
+          res.status(400).json({success: false, error: err.message});
+          return;
+        }
+        console.error(err?.stack || err);
+        res.status(500).json({success: false, error: 'UNKNOWN'});
+      }
+    }
+  );
 }

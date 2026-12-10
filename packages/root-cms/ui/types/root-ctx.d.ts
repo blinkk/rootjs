@@ -121,6 +121,11 @@ declare global {
        * client-side publishes so the graph is updated immediately.
        */
       dependencyGraphEnabled?: boolean;
+      /**
+       * Whether persisted visual snapshots are enabled on the server via a
+       * private GCS bucket (`cmsPlugin({snapshots: {bucket}})`).
+       */
+      snapshotsEnabled?: boolean;
       /** The project's themes and which one applies by default. */
       theme?: {
         /** Id of the theme used when a user hasn't chosen one. */
