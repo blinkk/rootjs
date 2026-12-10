@@ -1,5 +1,9 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {computeVisualDiff, diffCanvases} from './visual-diff.js';
+import {
+  clearVisualDiffCache,
+  computeVisualDiff,
+  diffCanvases,
+} from './visual-diff.js';
 
 const mocks = vi.hoisted(() => ({
   capturePreviewUrlToCanvas: vi.fn(),
@@ -19,13 +23,22 @@ interface MockImageData {
 
 /**
  * Creates a fake HTMLCanvasElement backed by an RGBA pixel buffer so
- * `diffCanvases` can run real `pixelmatch` comparisons inside jsdom.
+ * `diffCanvases` can run scanline alignment and module diffing inside jsdom.
  */
 function createPixelCanvas(
   width: number,
   height: number,
   fillRgba: [number, number, number, number] = [255, 255, 255, 255]
-): HTMLCanvasElement & {pixels: Uint8ClampedArray} {
+): HTMLCanvasElement & {
+  pixels: Uint8ClampedArray;
+  paintRect: (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    rgba: [number, number, number, number]
+  ) => void;
+} {
   const pixels = new Uint8ClampedArray(width * height * 4);
   for (let i = 0; i < width * height; i++) {
     pixels[i * 4] = fillRgba[0];
@@ -34,10 +47,29 @@ function createPixelCanvas(
     pixels[i * 4 + 3] = fillRgba[3];
   }
 
+  const paintRect = (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    rgba: [number, number, number, number]
+  ) => {
+    for (let py = Math.max(0, y); py < y + h && py < height; py++) {
+      for (let px = Math.max(0, x); px < x + w && px < width; px++) {
+        const idx = (py * width + px) * 4;
+        pixels[idx] = rgba[0];
+        pixels[idx + 1] = rgba[1];
+        pixels[idx + 2] = rgba[2];
+        pixels[idx + 3] = rgba[3];
+      }
+    }
+  };
+
   const canvas = {
     width,
     height,
     pixels,
+    paintRect,
     getContext: () => ({
       fillStyle: '#ffffff',
       fillRect: (x: number, y: number, w: number, h: number) => {
@@ -86,18 +118,13 @@ function createPixelCanvas(
         }
         return {data: out, width: w, height: h};
       },
-      createImageData: (w: number, h: number): MockImageData => ({
-        data: new Uint8ClampedArray(w * h * 4),
-        width: w,
-        height: h,
-      }),
-      putImageData: (img: MockImageData) => {
-        pixels.set(img.data.subarray(0, pixels.length));
-      },
     }),
   };
 
-  return canvas as unknown as HTMLCanvasElement & {pixels: Uint8ClampedArray};
+  return canvas as unknown as HTMLCanvasElement & {
+    pixels: Uint8ClampedArray;
+    paintRect: typeof paintRect;
+  };
 }
 
 describe('visual-diff', () => {
@@ -107,6 +134,7 @@ describe('visual-diff', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    clearVisualDiffCache();
     vi.spyOn(document, 'createElement').mockImplementation(
       (tagName: string) => {
         if (tagName.toLowerCase() === 'canvas') {
@@ -138,7 +166,6 @@ describe('visual-diff', () => {
               const ctx = proxy.getContext('2d')!;
               const origFillRect = ctx.fillRect.bind(ctx);
               const origDrawImage = ctx.drawImage.bind(ctx);
-              const origPutImageData = ctx.putImageData.bind(ctx);
               return {
                 ...ctx,
                 fillRect: (x: number, y: number, w: number, h: number) => {
@@ -153,10 +180,6 @@ describe('visual-diff', () => {
                   proxy.pixels.set(currentPixels);
                   return ctx.getImageData(x, y, w, h);
                 },
-                putImageData: (img: any, dx: number, dy: number) => {
-                  origPutImageData(img, dx, dy);
-                  currentPixels.set(proxy.pixels);
-                },
               };
             },
           };
@@ -168,58 +191,117 @@ describe('visual-diff', () => {
   });
 
   afterEach(() => {
+    clearVisualDiffCache();
     vi.restoreAllMocks();
     URL.createObjectURL = originalCreateObjectURL;
     URL.revokeObjectURL = originalRevokeObjectURL;
   });
 
-  it('normalizes differing heights and computes changed pixels and rounded percentage', async () => {
-    const left = createPixelCanvas(10, 4, [255, 255, 255, 255]);
-    const right = createPixelCanvas(10, 6, [255, 255, 255, 255]);
-    // Paint a single contrasting pixel at (0, 5) in the taller right canvas.
-    const idx = (5 * 10 + 0) * 4;
-    right.pixels[idx] = 0;
-    right.pixels[idx + 1] = 0;
-    right.pixels[idx + 2] = 0;
+  it('ignores vertically shifted modules below a taller edited module and highlights only the changed module', async () => {
+    const left = createPixelCanvas(40, 80, [255, 255, 255, 255]);
+    const right = createPixelCanvas(40, 92, [255, 255, 255, 255]);
 
-    const result = await diffCanvases(left, right);
-    expect(result.width).toBe(10);
-    expect(result.beforeHeight).toBe(4);
-    expect(result.afterHeight).toBe(6);
-    expect(result.maxHeight).toBe(6);
-    expect(result.leftNormalized.height).toBe(6);
-    expect(result.rightNormalized.height).toBe(6);
-    expect(result.diffCanvas.height).toBe(6);
-    expect(result.changedPixels).toBe(1);
-    // 1 / 60 * 100 = 1.6666... -> 1.67
-    expect(result.changedPercent).toBe(1.67);
+    // Module 1 (Hero): grows from 20px tall to 32px tall (+12px vertical shift!).
+    left.paintRect(4, 4, 32, 16, [37, 99, 235, 255]);
+    right.paintRect(4, 4, 32, 28, [220, 38, 38, 255]);
+
+    // Module 2 (Features) & Module 3 (Footer): identical patterned content,
+    // shifted down by +12px in `right`.
+    for (let row = 0; row < 16; row++) {
+      const color: [number, number, number, number] = [
+        20 + row * 10,
+        140,
+        60 + row * 5,
+        255,
+      ];
+      left.paintRect(6, 30 + row, 28, 1, color);
+      right.paintRect(6, 42 + row, 28, 1, color);
+    }
+    for (let row = 0; row < 10; row++) {
+      const color: [number, number, number, number] = [
+        40,
+        50 + row * 12,
+        180 - row * 8,
+        255,
+      ];
+      left.paintRect(2, 56 + row, 36, 1, color);
+      right.paintRect(2, 68 + row, 36, 1, color);
+    }
+
+    const leftModules = [
+      {label: 'Hero', x: 0, y: 0, width: 40, height: 24},
+      {label: 'Features', x: 0, y: 28, width: 40, height: 22},
+      {label: 'Footer', x: 0, y: 54, width: 40, height: 16},
+    ];
+    const rightModules = [
+      {label: 'Hero', x: 0, y: 0, width: 40, height: 36},
+      {label: 'Features', x: 0, y: 40, width: 40, height: 22},
+      {label: 'Footer', x: 0, y: 66, width: 40, height: 16},
+    ];
+
+    const result = await diffCanvases(left, right, {
+      leftModules,
+      rightModules,
+    });
+
+    expect(result.maxHeight).toBe(92);
+    expect(result.regions).toHaveLength(1);
+    expect(result.regions[0].label).toBe('Hero');
+    expect(result.regions[0].kind).toBe('modified');
+    expect(result.regions[0].box).toEqual({x: 0, y: 0, width: 40, height: 36});
   });
 
-  it('returns zero changed pixels for identical canvases', async () => {
-    const left = createPixelCanvas(8, 8, [120, 140, 160, 255]);
-    const right = createPixelCanvas(8, 8, [120, 140, 160, 255]);
+  it('returns zero regions and zero changed pixels for identical canvases', async () => {
+    const left = createPixelCanvas(16, 16, [255, 255, 255, 255]);
+    const right = createPixelCanvas(16, 16, [255, 255, 255, 255]);
+    left.paintRect(2, 2, 12, 8, [80, 100, 120, 255]);
+    right.paintRect(2, 2, 12, 8, [80, 100, 120, 255]);
 
     const result = await diffCanvases(left, right);
+    expect(result.regions).toEqual([]);
     expect(result.changedPixels).toBe(0);
     expect(result.changedPercent).toBe(0);
   });
 
-  it('computes visual diff object URLs and revokes all 3 on dispose()', async () => {
-    const left = createPixelCanvas(4, 4, [255, 255, 255, 255]);
-    const right = createPixelCanvas(4, 4, [0, 0, 0, 255]);
+  it('caches visual diff results across calls and re-captures when forceRefresh is true', async () => {
+    const makePair = (rightColor: [number, number, number, number]) => {
+      const left = createPixelCanvas(8, 8, [255, 255, 255, 255]);
+      const right = createPixelCanvas(8, 8, [255, 255, 255, 255]);
+      right.paintRect(1, 1, 6, 6, rightColor);
+      return {left, right};
+    };
+
+    const firstPair = makePair([20, 20, 20, 255]);
+    const secondPair = makePair([200, 30, 30, 255]);
 
     mocks.capturePreviewUrlToCanvas
       .mockResolvedValueOnce({
-        canvas: left,
-        width: 4,
-        height: 4,
+        canvas: firstPair.left,
+        width: 8,
+        height: 8,
+        modules: [],
         hasPreviewModeHeader: true,
       })
       .mockResolvedValueOnce({
-        canvas: right,
-        width: 4,
-        height: 4,
+        canvas: firstPair.right,
+        width: 8,
+        height: 8,
+        modules: [{label: 'Promo', x: 0, y: 0, width: 8, height: 8}],
         hasPreviewModeHeader: false,
+      })
+      .mockResolvedValueOnce({
+        canvas: secondPair.left,
+        width: 8,
+        height: 8,
+        modules: [],
+        hasPreviewModeHeader: true,
+      })
+      .mockResolvedValueOnce({
+        canvas: secondPair.right,
+        width: 8,
+        height: 8,
+        modules: [{label: 'Promo', x: 0, y: 0, width: 8, height: 8}],
+        hasPreviewModeHeader: true,
       });
     mocks.canvasToSnapshotBlob.mockImplementation(
       async () => new Blob(['img'], {type: 'image/webp'})
@@ -231,24 +313,41 @@ describe('visual-diff', () => {
     URL.createObjectURL = createObjectURL;
     URL.revokeObjectURL = revokeObjectURL;
 
-    const diff = await computeVisualDiff({
+    const first = await computeVisualDiff({
       leftUrl: '/page?preview=true&mode=published',
       rightUrl: '/page?preview=true',
       viewport: 'desktop',
     });
 
-    expect(diff.beforeUrl).toBe('blob:mock-1');
-    expect(diff.afterUrl).toBe('blob:mock-2');
-    expect(diff.diffUrl).toBe('blob:mock-3');
-    expect(diff.changedPixels).toBe(16);
-    expect(diff.changedPercent).toBe(100);
-    expect(diff.previewModeSupported).toBe(false);
+    expect(first.beforeUrl).toBe('blob:mock-1');
+    expect(first.afterUrl).toBe('blob:mock-2');
+    expect(first.regions).toHaveLength(1);
+    expect(first.regions[0].label).toBe('Promo');
+    expect(first.previewModeSupported).toBe(false);
+    expect(mocks.capturePreviewUrlToCanvas).toHaveBeenCalledTimes(2);
 
-    diff.dispose();
-    diff.dispose();
-    expect(revokeObjectURL).toHaveBeenCalledTimes(3);
+    // Second call with identical URLs and viewport hits cache without re-capturing.
+    const cached = await computeVisualDiff({
+      leftUrl: '/page?preview=true&mode=published',
+      rightUrl: '/page?preview=true',
+      viewport: 'desktop',
+    });
+    expect(cached).toBe(first);
+    expect(mocks.capturePreviewUrlToCanvas).toHaveBeenCalledTimes(2);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+
+    // Force-refresh re-captures and revokes the replaced entry's object URLs.
+    const refreshed = await computeVisualDiff({
+      leftUrl: '/page?preview=true&mode=published',
+      rightUrl: '/page?preview=true',
+      viewport: 'desktop',
+      forceRefresh: true,
+    });
+    expect(refreshed.beforeUrl).toBe('blob:mock-3');
+    expect(refreshed.afterUrl).toBe('blob:mock-4');
+    expect(refreshed.previewModeSupported).toBe(true);
+    expect(mocks.capturePreviewUrlToCanvas).toHaveBeenCalledTimes(4);
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-1');
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-2');
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-3');
   });
 });

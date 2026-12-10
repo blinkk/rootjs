@@ -15,6 +15,19 @@ export interface CaptureIframeOptions {
   timeoutMs?: number;
 }
 
+export interface CapturedDomModule {
+  /** Human-readable module/section label inferred from headings or landmarks. */
+  label: string;
+  /** Left offset in captured canvas pixels. */
+  x: number;
+  /** Top offset in captured canvas pixels. */
+  y: number;
+  /** Width in captured canvas pixels. */
+  width: number;
+  /** Height in captured canvas pixels. */
+  height: number;
+}
+
 export interface CapturedPageCanvas {
   /** Rendered full-page (capped) canvas owned by the parent document. */
   canvas: HTMLCanvasElement;
@@ -22,6 +35,8 @@ export interface CapturedPageCanvas {
   width: number;
   /** Captured image height in pixels. */
   height: number;
+  /** Top-level visual DOM modules/sections extracted before iframe teardown. */
+  modules: CapturedDomModule[];
   /** Whether the preview response included the `x-root-cms-preview` header matching expectations. */
   hasPreviewModeHeader: boolean;
 }
@@ -37,6 +52,39 @@ const INVALID_XML_CHARS_RE =
   // eslint-disable-next-line no-control-regex
   /[\u0000-\u0008\v\f\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/gu;
 const EXCLUDED_CAPTURE_TAGS = new Set(['HEAD', 'LINK', 'NOSCRIPT', 'SCRIPT']);
+const IGNORED_MODULE_TAGS = new Set([
+  'BR',
+  'LINK',
+  'META',
+  'NOSCRIPT',
+  'SCRIPT',
+  'STYLE',
+  'TEMPLATE',
+  'WBR',
+]);
+const LEAF_CONTENT_TAGS = new Set([
+  'A',
+  'BLOCKQUOTE',
+  'BUTTON',
+  'CODE',
+  'FIGURE',
+  'FORM',
+  'H1',
+  'H2',
+  'H3',
+  'H4',
+  'H5',
+  'H6',
+  'IMG',
+  'OL',
+  'P',
+  'PICTURE',
+  'PRE',
+  'SPAN',
+  'SVG',
+  'TABLE',
+  'UL',
+]);
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -204,6 +252,197 @@ async function waitForAssetsToSettle(doc: Document) {
     return;
   }
   await Promise.race([Promise.all(tasks), sleep(ASSET_SETTLE_TIMEOUT_MS)]);
+}
+
+function truncateLabel(raw: string, maxLen = 48): string {
+  const cleaned = raw.replace(/\s+/g, ' ').trim();
+  if (cleaned.length <= maxLen) {
+    return cleaned;
+  }
+  return `${cleaned.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+function inferModuleLabel(el: Element, index: number): string {
+  const tag = el.tagName.toUpperCase();
+  if (
+    tag === 'HEADER' ||
+    tag === 'ROOT-HEADER' ||
+    el.getAttribute('role') === 'banner'
+  ) {
+    return 'Header';
+  }
+  if (tag === 'FOOTER' || el.getAttribute('role') === 'contentinfo') {
+    return 'Footer';
+  }
+  if (tag === 'NAV' || el.getAttribute('role') === 'navigation') {
+    const navLabel = el.getAttribute('aria-label');
+    return navLabel ? truncateLabel(navLabel) : 'Navigation';
+  }
+  if (el.getAttribute('role') === 'separator' || tag === 'HR') {
+    return 'Divider';
+  }
+  const heading = el.querySelector('h1, h2, h3, h4');
+  const headingText =
+    (heading as HTMLElement | null)?.innerText || heading?.textContent;
+  if (headingText) {
+    const text = truncateLabel(headingText);
+    if (text) {
+      return text;
+    }
+  }
+  const ariaLabel = el.getAttribute('aria-label');
+  if (ariaLabel?.trim()) {
+    return truncateLabel(ariaLabel);
+  }
+  if (el.id) {
+    return truncateLabel(`#${el.id}`);
+  }
+  return `Section ${index + 1}`;
+}
+
+interface ElementWithBox {
+  el: Element;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Extracts top-level visual page modules/sections and their page-coordinate
+ * bounding boxes so visual diffs can highlight meaningful modules rather than
+ * raw pixel noise.
+ */
+function extractPageModules(
+  doc: Document,
+  win: Window,
+  viewportWidth: number,
+  viewportHeight: number,
+  captureHeight: number
+): CapturedDomModule[] {
+  if (!doc.body) {
+    return [];
+  }
+  const scrollX = win.scrollX || 0;
+  const scrollY = win.scrollY || 0;
+
+  const measureElement = (el: Element): ElementWithBox | null => {
+    const rect = el.getBoundingClientRect();
+    const rawLeft = rect.left + scrollX;
+    const rawTop = rect.top + scrollY;
+    const left = Math.max(0, Math.round(rawLeft));
+    const top = Math.max(0, Math.round(rawTop));
+    const right = Math.min(viewportWidth, Math.round(rawLeft + rect.width));
+    const bottom = Math.min(captureHeight, Math.round(rawTop + rect.height));
+    const width = right - left;
+    const height = bottom - top;
+    if (width < 16 || height < 6) {
+      return null;
+    }
+    return {el, x: left, y: top, width, height};
+  };
+
+  const getVisibleChildren = (parent: Element): ElementWithBox[] => {
+    const out: ElementWithBox[] = [];
+    for (const child of Array.from(parent.children)) {
+      const tag = child.tagName.toUpperCase();
+      if (IGNORED_MODULE_TAGS.has(tag)) {
+        continue;
+      }
+      const style = win.getComputedStyle(child);
+      if (
+        style.display === 'none' ||
+        style.visibility === 'hidden' ||
+        Number.parseFloat(style.opacity || '1') === 0
+      ) {
+        continue;
+      }
+      if (style.display === 'contents') {
+        out.push(...getVisibleChildren(child));
+        continue;
+      }
+      if (style.position === 'fixed') {
+        const isLandmark =
+          tag === 'HEADER' ||
+          tag === 'ROOT-HEADER' ||
+          tag === 'NAV' ||
+          child.getAttribute('role') === 'banner';
+        if (!isLandmark) {
+          const rect = child.getBoundingClientRect();
+          if (
+            style.pointerEvents === 'none' ||
+            rect.height >= viewportHeight * 0.6
+          ) {
+            continue;
+          }
+        }
+      }
+      const measured = measureElement(child);
+      if (measured) {
+        out.push(measured);
+      }
+    }
+    return out;
+  };
+
+  const collected: ElementWithBox[] = [];
+
+  const visit = (item: ElementWithBox, depth: number) => {
+    const tag = item.el.tagName.toUpperCase();
+    const role = item.el.getAttribute('role');
+    const children = depth < 6 ? getVisibleChildren(item.el) : [];
+
+    if (children.length > 0) {
+      const isMainOrBody = tag === 'BODY' || tag === 'MAIN' || role === 'main';
+      const isSingleWrapper =
+        children.length === 1 &&
+        (depth <= 1 || tag === 'ROOT-NODE') &&
+        children[0].height >= item.height * 0.85;
+      const isStackedSectionGroup =
+        tag === 'SECTION' &&
+        children.length >= 2 &&
+        item.height > 900 &&
+        children.every(
+          (c) => !LEAF_CONTENT_TAGS.has(c.el.tagName.toUpperCase())
+        ) &&
+        children.every(
+          (c, idx) =>
+            idx === 0 ||
+            c.y >= children[idx - 1].y + children[idx - 1].height - 16
+        );
+
+      if (isMainOrBody || isSingleWrapper || isStackedSectionGroup) {
+        for (const child of children) {
+          visit(child, depth + 1);
+        }
+        return;
+      }
+    }
+
+    collected.push(item);
+  };
+
+  const bodyChildren = getVisibleChildren(doc.body);
+  if (
+    bodyChildren.length === 1 &&
+    bodyChildren[0].height >= Math.min(captureHeight, viewportHeight) * 0.5
+  ) {
+    for (const child of getVisibleChildren(bodyChildren[0].el)) {
+      visit(child, 1);
+    }
+  } else {
+    for (const child of bodyChildren) {
+      visit(child, 1);
+    }
+  }
+
+  return collected.map((item, idx) => ({
+    label: inferModuleLabel(item.el, idx),
+    x: item.x,
+    y: item.y,
+    width: item.width,
+    height: item.height,
+  }));
 }
 
 /**
@@ -378,6 +617,13 @@ export async function capturePreviewUrlToCanvas(
       vp.height,
       Math.min(docEl.scrollHeight || vp.height, SNAPSHOT_MAX_CAPTURE_HEIGHT)
     );
+    const modules = extractPageModules(
+      doc,
+      win,
+      vp.width,
+      vp.height,
+      captureHeight
+    );
 
     const svg = await domToForeignObjectSvg(docEl, {
       width: vp.width,
@@ -439,6 +685,7 @@ export async function capturePreviewUrlToCanvas(
       canvas,
       width: canvas.width || vp.width,
       height: canvas.height || captureHeight,
+      modules,
       hasPreviewModeHeader,
     };
   } finally {

@@ -116,6 +116,15 @@ export function DocDiffViewer(props: DocDiffViewerProps) {
       : rawView === 'visual' && canShowVisual
         ? 'visual'
         : 'changes';
+  const [hasOpenedVisual, setHasOpenedVisual] = useState(
+    activeView === 'visual'
+  );
+
+  useEffect(() => {
+    if (activeView === 'visual' && canShowVisual) {
+      setHasOpenedVisual(true);
+    }
+  }, [activeView, canShowVisual]);
 
   const showAiSummary =
     testAiEnabled() &&
@@ -275,41 +284,51 @@ export function DocDiffViewer(props: DocDiffViewerProps) {
         <div
           className={cn('DocDiffViewer__diff min-h-70', props.diffClassName)}
         >
-          {activeView === 'visual' && canShowVisual ? (
-            <VisualDiffViewer
-              className="p-3 font-sans"
-              left={left}
-              right={right}
-              locales={resolvedLocales}
-              deferLoad={props.deferVisualLoad}
-            />
-          ) : isIdentical ? (
-            <div className="DocDiffViewer__identical flex items-center justify-center gap-2 px-5 py-10 font-sans text-sm text-muted">
-              <IconCircleCheckFilled size={20} />
-              <span>No changes. Both versions are identical.</span>
-            </div>
-          ) : (
-            <>
-              {localesDiff && <LocalesDiffRow diff={localesDiff} />}
-              {fieldsIdentical ? (
-                <div className={NO_FIELD_CHANGES_CLASSES}>
-                  No field changes.
-                </div>
-              ) : activeView === 'changes' ? (
-                changes.length > 0 ? (
-                  <DocChanges changes={changes} />
-                ) : (
-                  <div className={NO_FIELD_CHANGES_CLASSES}>
-                    No content changes. Only hidden data changed, such as field
-                    settings or editor metadata. Switch to the JSON view to see
-                    it.
-                  </div>
-                )
-              ) : (
-                <JsDiff oldCode={leftData} newCode={rightData} />
+          {(hasOpenedVisual || activeView === 'visual') && canShowVisual && (
+            <div
+              hidden={activeView !== 'visual'}
+              className={cn(
+                'DocDiffViewer__visualPane',
+                activeView !== 'visual' && 'hidden'
               )}
-            </>
+            >
+              <VisualDiffViewer
+                className="p-3 font-sans"
+                left={left}
+                right={right}
+                locales={resolvedLocales}
+                deferLoad={props.deferVisualLoad}
+              />
+            </div>
           )}
+          {activeView !== 'visual' &&
+            (isIdentical ? (
+              <div className="DocDiffViewer__identical flex items-center justify-center gap-2 px-5 py-10 font-sans text-sm text-muted">
+                <IconCircleCheckFilled size={20} />
+                <span>No changes. Both versions are identical.</span>
+              </div>
+            ) : (
+              <>
+                {localesDiff && <LocalesDiffRow diff={localesDiff} />}
+                {fieldsIdentical ? (
+                  <div className={NO_FIELD_CHANGES_CLASSES}>
+                    No field changes.
+                  </div>
+                ) : activeView === 'changes' ? (
+                  changes.length > 0 ? (
+                    <DocChanges changes={changes} />
+                  ) : (
+                    <div className={NO_FIELD_CHANGES_CLASSES}>
+                      No content changes. Only hidden data changed, such as
+                      field settings or editor metadata. Switch to the JSON view
+                      to see it.
+                    </div>
+                  )
+                ) : (
+                  <JsDiff oldCode={leftData} newCode={rightData} />
+                )}
+              </>
+            ))}
         </div>
       </div>
     </>
