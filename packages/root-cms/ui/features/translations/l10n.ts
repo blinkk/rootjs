@@ -335,11 +335,25 @@ export function toLocaleTranslations(
 }
 
 /**
- * Batch-saves locale translations for multiple source strings without modifying
- * tags. Each entry maps a source string to its locale translations. Only the
- * provided locale keys are written (merged into existing docs).
+ * Returns the default v1 translation tags for a doc id: both the collection id
+ * and the doc id itself (e.g. `['Pages', 'Pages/foo']` for `Pages/foo`).
+ */
+export function getDocTranslationTags(docId: string): string[] {
+  const sepIndex = docId.indexOf('/');
+  if (sepIndex > 0) {
+    return [docId.slice(0, sepIndex), docId];
+  }
+  return docId ? [docId] : [];
+}
+
+/**
+ * Batch-saves locale translations for multiple source strings, optionally
+ * adding tags via `arrayUnion`. Each entry maps a source string to its locale
+ * translations. Only the provided locale keys are written (merged into
+ * existing docs).
  *
- * Used by LocalizationModal and EditTranslationsModal for inline edits.
+ * Used by LocalizationModal and EditTranslationsModal for inline edits and
+ * porting translations.
  */
 export async function batchSaveTranslations(
   edits: Array<{source: string; locales: Record<string, string>}>,

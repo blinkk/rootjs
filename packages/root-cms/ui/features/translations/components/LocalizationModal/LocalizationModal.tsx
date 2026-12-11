@@ -74,6 +74,7 @@ import {
   TranslationsMap,
   batchSaveTranslations,
   batchUpdateTags,
+  getDocTranslationTags,
   getLocalesForTranslationLanguage,
   getTranslationByHash,
   getTranslationForLanguage,
@@ -443,7 +444,9 @@ LocalizationModal.Translations = (props: TranslationsProps) => {
         source,
         locales,
       }));
-      await batchSaveTranslations(edits, {tags: [props.docId]});
+      await batchSaveTranslations(edits, {
+        tags: getDocTranslationTags(props.docId),
+      });
       await mergeSavedTranslations(edits);
       setPendingEdits({});
       showNotification({
@@ -477,7 +480,7 @@ LocalizationModal.Translations = (props: TranslationsProps) => {
         locales: edit.locales,
       }))
     );
-    const docTags = [props.docId];
+    const docTags = getDocTranslationTags(props.docId);
     setTranslationsMap((prev) => {
       const next = {...prev};
       for (const {hash, source, locales} of hashes) {
@@ -530,7 +533,9 @@ LocalizationModal.Translations = (props: TranslationsProps) => {
       },
       onSave: async (translations) => {
         const edits = [{source, locales: translations}];
-        await batchSaveTranslations(edits, {tags: [props.docId]});
+        await batchSaveTranslations(edits, {
+          tags: getDocTranslationTags(props.docId),
+        });
         await mergeSavedTranslations(edits);
         // Discard any unsaved edits for the ported cells, since the ported
         // translations replace them.
@@ -961,7 +966,7 @@ LocalizationModal.Translations = (props: TranslationsProps) => {
   async function applyDocTag() {
     setLoading(true);
     const updates: Array<{hash: string; tags: string[]}> = [];
-    const docTags = [props.docId];
+    const docTags = getDocTranslationTags(props.docId);
 
     for (const source of sourceStrings) {
       const hash = await sourceHash(source);
@@ -1194,8 +1199,8 @@ LocalizationModal.Translations = (props: TranslationsProps) => {
               );
             });
 
-            // Auto-tag imported translations with the doc ID.
-            const docTags = [props.docId];
+            // Auto-tag imported translations with the collection and doc ID.
+            const docTags = getDocTranslationTags(props.docId);
             const tagUpdates: Array<{hash: string; tags: string[]}> = [];
             for (const row of importedRows) {
               const hash = await sourceHash(row.source);
