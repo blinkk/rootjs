@@ -65,6 +65,8 @@ export interface PrototypeBoard {
   title: string;
   /** Optional short description shown on the prototypes list page. */
   description?: string;
+  /** Optional custom thumbnail image URL shown on the prototypes list page. */
+  thumbnail?: string;
   /** Active or archived board status. */
   status: PrototypeBoardStatus;
   /** Ordered pages inside the board. */
@@ -736,4 +738,46 @@ export function buildPrototypeImgSrc(storageBucket?: string): string {
     );
   }
   return `img-src ${sources.join(' ')}`;
+}
+
+/** Maximum character length of a custom prototype board thumbnail URL. */
+export const MAX_PROTOTYPE_THUMBNAIL_URL_LENGTH = 2048;
+
+/**
+ * Validates and normalizes a prototype board custom thumbnail URL.
+ *
+ * Returns `''` when `raw` is `null` or empty/whitespace (meaning "clear the
+ * thumbnail"), returns the normalized URL string when valid (`https:` URLs, or
+ * `http:` on `localhost`/`127.0.0.1` for local development), and returns `null`
+ * when invalid.
+ */
+export function sanitizePrototypeThumbnailUrl(raw: unknown): string | null {
+  if (raw === null) {
+    return '';
+  }
+  if (typeof raw !== 'string') {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return '';
+  }
+  if (trimmed.length > MAX_PROTOTYPE_THUMBNAIL_URL_LENGTH) {
+    return null;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    if (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    ) {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }

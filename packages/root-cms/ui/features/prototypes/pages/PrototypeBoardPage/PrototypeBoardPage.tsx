@@ -125,6 +125,7 @@ function PrototypeBoardWorkspace(props: {boardId: string}) {
     loading,
     error,
     renameBoard,
+    updateBoardThumbnail,
     updateBoardStatus,
     addPage,
     renamePage,
@@ -149,6 +150,7 @@ function PrototypeBoardWorkspace(props: {boardId: string}) {
     canRedo,
     undo,
     redo,
+    applyBoardMutated,
     applyFrameMutated,
     applyAnnotationMutated,
     applyComponentMutated,
@@ -1399,6 +1401,7 @@ function PrototypeBoardWorkspace(props: {boardId: string}) {
           }}
           onRenamePage={renamePage}
           onRenameBoard={renameBoard}
+          onUpdateThumbnail={updateBoardThumbnail}
           onDuplicateBoard={async () => {
             const duplicated = await duplicateBoard();
             showNotification({
@@ -1704,6 +1707,7 @@ function PrototypeBoardWorkspace(props: {boardId: string}) {
                 setSelectedBlockKey(null);
               }
             }}
+            onBoardMutated={applyBoardMutated}
             onFrameMutated={(frame) => {
               applyFrameMutated(frame);
               if (frame.pageId === activePage.id) {

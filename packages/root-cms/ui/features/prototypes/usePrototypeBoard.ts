@@ -4,6 +4,7 @@ import type {
   PrototypeAnnotationKind,
   PrototypeBlock,
   PrototypeBlockMap,
+  PrototypeBoard,
   PrototypeBoardBundle,
   PrototypeBoardPage,
   PrototypeBoardStatus,
@@ -259,6 +260,8 @@ export interface UsePrototypeBoardResult {
   reload: () => Promise<void>;
   /** Renames the board title. */
   renameBoard: (title: string) => Promise<void>;
+  /** Updates or clears the board's custom list thumbnail image URL. */
+  updateBoardThumbnail: (thumbnail: string | null) => Promise<void>;
   /** Updates board archive/active status. */
   updateBoardStatus: (status: PrototypeBoardStatus) => Promise<void>;
   /** Appends a new page to `board.pages` and returns it. */
@@ -363,6 +366,8 @@ export interface UsePrototypeBoardResult {
   undo: () => Promise<void>;
   /** Reapplies the most recently undone canvas mutation. */
   redo: () => Promise<void>;
+  /** Integrates a board metadata update performed by Root AI into local state. */
+  applyBoardMutated: (board: PrototypeBoard) => void;
   /** Integrates a frame mutation performed by Root AI into local state. */
   applyFrameMutated: (frame: PrototypeFrame) => void;
   /** Integrates an annotation saved by Root AI into local state. */
@@ -511,6 +516,18 @@ export function usePrototypeBoard(boardId: string): UsePrototypeBoardResult {
     },
     [boardId]
   );
+
+  const updateBoardThumbnail = useCallback(
+    async (thumbnail: string | null) => {
+      const updated = await apiUpdatePrototypeBoard({boardId, thumbnail});
+      setBundle((prev) => (prev ? {...prev, board: updated} : prev));
+    },
+    [boardId]
+  );
+
+  const applyBoardMutated = useCallback((board: PrototypeBoard) => {
+    setBundle((prev) => (prev ? {...prev, board} : prev));
+  }, []);
 
   const updateBoardStatus = useCallback(
     async (status: PrototypeBoardStatus) => {
@@ -1505,6 +1522,7 @@ export function usePrototypeBoard(boardId: string): UsePrototypeBoardResult {
     projectContext,
     reload,
     renameBoard,
+    updateBoardThumbnail,
     updateBoardStatus,
     addPage,
     renamePage,
@@ -1531,6 +1549,7 @@ export function usePrototypeBoard(boardId: string): UsePrototypeBoardResult {
     canRedo: historyCounts.redo > 0,
     undo,
     redo,
+    applyBoardMutated,
     applyFrameMutated,
     applyAnnotationMutated,
     applyComponentMutated,

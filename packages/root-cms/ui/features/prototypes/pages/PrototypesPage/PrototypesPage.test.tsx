@@ -8,6 +8,7 @@ import {
 import {LocationProvider} from 'preact-iso';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {PrototypeBoardSummary} from '../../../../../shared/prototypes.js';
+import {uploadFileToGCS} from '../../../../integrations/gcs.js';
 import {ModalsProvider} from '../../../../primitives/modals/ModalsProvider.js';
 import {
   apiCreatePrototypeBoard,
@@ -68,6 +69,14 @@ vi.mock('../../prototypes-client.js', () => ({
   apiDeletePrototypeBoard: vi.fn(),
   storeInitialPrototypePrompt: vi.fn(),
 }));
+
+vi.mock('../../../../integrations/gcs.js', async (importOriginal) => {
+  const actual: any = await importOriginal();
+  return {
+    ...actual,
+    uploadFileToGCS: vi.fn(),
+  };
+});
 
 const SAMPLE_BOARDS: PrototypeBoardSummary[] = [
   {
@@ -368,6 +377,80 @@ describe('PrototypesPage', () => {
     await waitFor(() => {
       expect(apiDeletePrototypeBoard).toHaveBeenCalledWith('pricing-copy');
       expect(queryByText('Pricing page refresh (copy)')).toBeNull();
+    });
+  });
+
+  it('renders custom thumbnails on cards and lets editors upload and remove them', async () => {
+    const uploadedUrl =
+      'https://storage.googleapis.com/demo-bucket/www/uploads/cover.png';
+    vi.mocked(uploadFileToGCS).mockResolvedValue({
+      src: uploadedUrl,
+      filename: 'cover.png',
+    });
+    vi.mocked(apiUpdatePrototypeBoard)
+      .mockResolvedValueOnce({
+        ...SAMPLE_BOARDS[0],
+        thumbnail: uploadedUrl,
+      })
+      .mockResolvedValueOnce({
+        ...SAMPLE_BOARDS[0],
+        thumbnail: undefined,
+      });
+
+    const {container, findByText, getByLabelText, getByRole} = renderPage();
+    await findByText('Pricing page refresh');
+
+    // Open the card menu and choose "Set thumbnail…".
+    fireEvent.click(getByLabelText('Actions for Pricing page refresh'));
+    fireEvent.click(getByRole('menuitem', {name: 'Set thumbnail…'}));
+
+    const fileInput = getByLabelText(
+      'Upload thumbnail image'
+    ) as HTMLInputElement;
+    const file = new File(['png'], 'cover.png', {type: 'image/png'});
+    Object.defineProperty(fileInput, 'files', {
+      value: [file],
+      configurable: true,
+    });
+    await act(async () => {
+      fireEvent(fileInput, new Event('change', {bubbles: true}));
+    });
+
+    await waitFor(() => {
+      expect(uploadFileToGCS).toHaveBeenCalledWith(file);
+    });
+
+    await act(async () => {
+      fireEvent.click(getByRole('button', {name: 'Save'}));
+    });
+
+    await waitFor(() => {
+      expect(apiUpdatePrototypeBoard).toHaveBeenCalledWith({
+        boardId: 'pricing-refresh',
+        thumbnail: uploadedUrl,
+      });
+      const thumbImg = container.querySelector(
+        '.PrototypesPage__thumbnailImage'
+      ) as HTMLImageElement | null;
+      expect(thumbImg?.getAttribute('src')).toBe(uploadedUrl);
+    });
+
+    // Re-open the menu (now labeled "Change thumbnail…") and remove it.
+    fireEvent.click(getByLabelText('Actions for Pricing page refresh'));
+    fireEvent.click(getByRole('menuitem', {name: 'Change thumbnail…'}));
+    fireEvent.click(getByRole('button', {name: 'Remove'}));
+    await act(async () => {
+      fireEvent.click(getByRole('button', {name: 'Save'}));
+    });
+
+    await waitFor(() => {
+      expect(apiUpdatePrototypeBoard).toHaveBeenLastCalledWith({
+        boardId: 'pricing-refresh',
+        thumbnail: null,
+      });
+      expect(
+        container.querySelector('.PrototypesPage__thumbnailImage')
+      ).toBeNull();
     });
   });
 });

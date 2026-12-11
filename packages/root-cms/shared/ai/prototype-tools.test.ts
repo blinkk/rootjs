@@ -176,6 +176,17 @@ function makeTestBackend(options?: {
       components[saved.name] = saved;
       return saved;
     },
+    updateBoard: async (patch) => {
+      if (patch.thumbnail !== undefined) {
+        if (patch.thumbnail) {
+          board.thumbnail = patch.thumbnail;
+        } else {
+          delete board.thumbnail;
+        }
+      }
+      board.updatedAt += 1;
+      return {...board};
+    },
     generateId: (prefix) => `${prefix}_${idCounter++}`,
   };
 
@@ -646,5 +657,40 @@ describe('createPrototypeAiTools', () => {
       80 + 2 * (1440 + FRAME_AUTO_LAYOUT_GAP),
     ]);
     expect([resA.frame.y, resB.frame.y, resC.frame.y]).toEqual([80, 80, 80]);
+  });
+
+  test('sets, inspects, validates, and clears the board custom thumbnail', async () => {
+    const {backend} = makeTestBackend();
+    const tools = createPrototypeAiTools(backend);
+    const ctx = {toolCallId: 'tc_thumb', messages: []};
+
+    const invalid = await (tools.board_set_thumbnail as any).execute(
+      {thumbnail: 'javascript:alert(1)'},
+      ctx
+    );
+    expect(invalid.updated).toBe(false);
+
+    const thumbUrl =
+      'https://storage.googleapis.com/demo-bucket/www/uploads/thumb.png';
+    const setRes = await (tools.board_set_thumbnail as any).execute(
+      {thumbnail: thumbUrl},
+      ctx
+    );
+    expect(setRes).toEqual({updated: true, thumbnail: thumbUrl});
+
+    const overview = await (tools.board_overview as any).execute({}, ctx);
+    expect(overview.thumbnail).toBe(thumbUrl);
+
+    const clearRes = await (tools.board_set_thumbnail as any).execute(
+      {thumbnail: ''},
+      ctx
+    );
+    expect(clearRes).toEqual({updated: true, thumbnail: ''});
+
+    const overviewAfterClear = await (tools.board_overview as any).execute(
+      {},
+      ctx
+    );
+    expect(overviewAfterClear.thumbnail).toBe('');
   });
 });

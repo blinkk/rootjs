@@ -38,6 +38,7 @@ import {
   type PrototypeFrame,
   type PrototypeTheme,
   sanitizePrototypeThemeValue,
+  sanitizePrototypeThumbnailUrl,
 } from '../shared/prototypes.js';
 import {sanitizeBlockHtml} from '../shared/sanitize.js';
 import {findModel, getAiConfig, prepareClientModel} from './ai.js';
@@ -900,6 +901,10 @@ function buildPrototypeSystemPrompt(options: {
     lines.push(`- Description: ${options.board.description}`);
   }
 
+  if (options.board.thumbnail) {
+    lines.push(`- Custom thumbnail: ${options.board.thumbnail}`);
+  }
+
   if (options.board.seedDocId) {
     lines.push(
       `- Seed CMS document: "${options.board.seedDocId}" (read its live draft content via \`doc_get\` when referencing the existing page)`
@@ -1169,6 +1174,19 @@ export function registerPrototypesApi(
         return;
       }
       const seedDocId = rawSeedDocId || undefined;
+      let thumbnail: string | undefined;
+      if (req.body?.thumbnail !== undefined) {
+        const sanitizedThumbnail = sanitizePrototypeThumbnailUrl(
+          req.body.thumbnail
+        );
+        if (sanitizedThumbnail === null) {
+          res.status(400).json({success: false, error: 'INVALID_THUMBNAIL'});
+          return;
+        }
+        if (sanitizedThumbnail) {
+          thumbnail = sanitizedThumbnail;
+        }
+      }
 
       try {
         const now = Date.now();
@@ -1193,6 +1211,7 @@ export function registerPrototypesApi(
           id,
           title: title.slice(0, 200),
           ...(description ? {description} : {}),
+          ...(thumbnail ? {thumbnail} : {}),
           ...(seedDocId ? {seedDocId} : {}),
           status: 'active',
           pages: DEFAULT_PROTOTYPE_PAGES.map((p) => ({...p})),
@@ -1280,6 +1299,20 @@ export function registerPrototypesApi(
             updated.description = nextDesc.slice(0, 1000);
           } else {
             delete updated.description;
+          }
+        }
+        if (req.body.thumbnail !== undefined) {
+          const nextThumbnail = sanitizePrototypeThumbnailUrl(
+            req.body.thumbnail
+          );
+          if (nextThumbnail === null) {
+            res.status(400).json({success: false, error: 'INVALID_THUMBNAIL'});
+            return;
+          }
+          if (nextThumbnail) {
+            updated.thumbnail = nextThumbnail;
+          } else {
+            delete updated.thumbnail;
           }
         }
         if (req.body.status !== undefined) {
@@ -1372,6 +1405,7 @@ export function registerPrototypesApi(
           ...(sourceBoard.description
             ? {description: sourceBoard.description}
             : {}),
+          ...(sourceBoard.thumbnail ? {thumbnail: sourceBoard.thumbnail} : {}),
           status: 'active',
           pages: (sourceBoard.pages || DEFAULT_PROTOTYPE_PAGES).map((p) => ({
             ...p,

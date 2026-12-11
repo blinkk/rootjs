@@ -704,4 +704,75 @@ describe('registerPrototypesApi integration', () => {
       'proto-contrib-1'
     );
   });
+
+  it('validates, stores, duplicates, and clears custom board thumbnails', async () => {
+    // Rejects unsafe protocols on create.
+    const badCreate = await callApi({
+      path: '/cms/api/prototypes.create',
+      email: 'editor@example.com',
+      body: {
+        title: 'Bad Thumb',
+        thumbnail: 'javascript:alert(1)',
+      },
+    });
+    expect(badCreate.status).toBe(400);
+    expect(badCreate.body.error).toBe('INVALID_THUMBNAIL');
+
+    const thumbUrl =
+      'https://storage.googleapis.com/demo-bucket/www/uploads/cover.png';
+    const created = await callApi({
+      path: '/cms/api/prototypes.create',
+      email: 'editor@example.com',
+      body: {title: 'Cover Board', thumbnail: thumbUrl},
+    });
+    expect(created.status).toBe(200);
+    const boardId = created.body.data.board.id as string;
+    expect(created.body.data.board.thumbnail).toBe(thumbUrl);
+
+    // List summary exposes the custom thumbnail.
+    const listed = await callApi({
+      path: '/cms/api/prototypes.list',
+      email: 'viewer@example.com',
+      body: {status: 'active'},
+    });
+    expect(listed.status).toBe(200);
+    expect(listed.body.data[0].thumbnail).toBe(thumbUrl);
+
+    // Duplicating a board preserves its custom thumbnail.
+    const duplicated = await callApi({
+      path: '/cms/api/prototypes.duplicate',
+      email: 'editor@example.com',
+      body: {boardId},
+    });
+    expect(duplicated.status).toBe(200);
+    expect(duplicated.body.data.thumbnail).toBe(thumbUrl);
+
+    // Rejects non-HTTPS URLs on update.
+    const badUpdate = await callApi({
+      path: '/cms/api/prototypes.update',
+      email: 'editor@example.com',
+      body: {boardId, thumbnail: 'http://evil.example/thumb.png'},
+    });
+    expect(badUpdate.status).toBe(400);
+    expect(badUpdate.body.error).toBe('INVALID_THUMBNAIL');
+
+    // Updates thumbnail to a new valid HTTPS URL.
+    const nextThumb = 'https://lh3.googleusercontent.com/custom-thumb';
+    const updated = await callApi({
+      path: '/cms/api/prototypes.update',
+      email: 'editor@example.com',
+      body: {boardId, thumbnail: nextThumb},
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.body.data.thumbnail).toBe(nextThumb);
+
+    // Passing null clears the custom thumbnail.
+    const cleared = await callApi({
+      path: '/cms/api/prototypes.update',
+      email: 'editor@example.com',
+      body: {boardId, thumbnail: null},
+    });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.data.thumbnail).toBeUndefined();
+  });
 });

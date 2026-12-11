@@ -36,6 +36,26 @@ import {
   serializeFrameBlocksToHtml,
 } from './prototypes.js';
 
+const storageMocks = vi.hoisted(() => {
+  const saved: Array<{bucket: string; path: string; data: Buffer}> = [];
+  return {
+    saved,
+    getStorage: () => ({
+      bucket: (bucket: string) => ({
+        file: (objectPath: string) => ({
+          save: async (data: Buffer) => {
+            saved.push({bucket, path: objectPath, data});
+          },
+        }),
+      }),
+    }),
+  };
+});
+
+vi.mock('firebase-admin/storage', () => ({
+  getStorage: storageMocks.getStorage,
+}));
+
 describe('parseHtmlIntoBlocks and serializeFrameBlocksToHtml', () => {
   it('round-trips multi-section @block HTML and sanitizes unsafe markup and CSS', () => {
     const rawHtml = `
@@ -129,10 +149,15 @@ describe('prototypes.* CLI integration', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
     projectId = `cli-proto-proj-${++seq}`;
+    storageMocks.saved.length = 0;
     const currentProjectId = projectId;
     const cmsPluginStub = {
       name: 'root-cms',
-      getConfig: () => ({id: currentProjectId, name: 'CLI Test Project'}),
+      getConfig: () => ({
+        id: currentProjectId,
+        name: 'CLI Test Project',
+        firebaseConfig: {storageBucket: 'cli-test-bucket'},
+      }),
       getFirebaseApp: () => app,
       getFirestore: () => db,
     };
@@ -301,5 +326,71 @@ describe('prototypes.* CLI integration', () => {
     await prototypesDelete('pricing-refresh', baseOpts);
     const afterBoardDelete = await prototypesList(baseOpts);
     expect(afterBoardDelete).toHaveLength(0);
+  });
+
+  it('uploads local custom thumbnail files and supports setting or clearing thumbnail URLs', async () => {
+    const baseOpts = {
+      rootConfig,
+      modifiedBy: 'agent@example.com',
+      json: true,
+    };
+
+    // Minimal valid PNG header so image dimension detection succeeds cleanly.
+    const pngPath = path.join(tmpRootDir, 'cover.png');
+    const pngHeader = Buffer.alloc(33);
+    Buffer.from('89504e470d0a1a0a', 'hex').copy(pngHeader, 0);
+    pngHeader.writeUInt32BE(13, 8);
+    pngHeader.write('IHDR', 12, 'ascii');
+    pngHeader.writeUInt32BE(1200, 16);
+    pngHeader.writeUInt32BE(630, 20);
+    await fs.writeFile(pngPath, pngHeader);
+
+    // 1. Upload a local file via `--thumbnail` during `prototypes.create`.
+    const created = await prototypesCreate('thumb-board', {
+      ...baseOpts,
+      title: 'Board with cover',
+      thumbnail: pngPath,
+    });
+    expect(storageMocks.saved).toHaveLength(1);
+    expect(storageMocks.saved[0].bucket).toBe('cli-test-bucket');
+    expect(created.thumbnail).toMatch(
+      /^https:\/\/storage\.googleapis\.com\/cli-test-bucket\/.+\.png$/
+    );
+
+    // 2. `--upsert` without `--thumbnail` preserves the stored thumbnail.
+    const upserted = await prototypesCreate('thumb-board', {
+      ...baseOpts,
+      title: 'Board with cover v2',
+      upsert: true,
+    });
+    expect(upserted.thumbnail).toBe(created.thumbnail);
+
+    // 3. Replace with an explicit HTTPS URL via `prototypes.update`.
+    const urlThumb = 'https://lh3.googleusercontent.com/custom-cover';
+    const updated = await prototypesUpdate('thumb-board', {
+      ...baseOpts,
+      thumbnail: urlThumb,
+    });
+    expect(updated.thumbnail).toBe(urlThumb);
+
+    // 4. Clear custom thumbnail with `--clear-thumbnail`.
+    const cleared = await prototypesUpdate('thumb-board', {
+      ...baseOpts,
+      clearThumbnail: true,
+    });
+    expect(cleared.thumbnail).toBeUndefined();
+
+    // 5. Rejects unsupported file extensions and unsafe URLs.
+    const txtPath = path.join(tmpRootDir, 'notes.txt');
+    await fs.writeFile(txtPath, 'not an image', 'utf8');
+    await expect(
+      prototypesUpdate('thumb-board', {...baseOpts, thumbnail: txtPath})
+    ).rejects.toThrow(/unsupported thumbnail image format/i);
+    await expect(
+      prototypesUpdate('thumb-board', {
+        ...baseOpts,
+        thumbnail: 'javascript:alert(1)',
+      })
+    ).rejects.toThrow(/invalid --thumbnail URL/i);
   });
 });
