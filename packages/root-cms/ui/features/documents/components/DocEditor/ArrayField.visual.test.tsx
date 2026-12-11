@@ -5,6 +5,7 @@ import '../../../../styles/theme.css';
 import {cleanup, fireEvent, render} from '@testing-library/preact';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import * as schema from '../../../../../core/schema.js';
+import {testValidArrayKey} from '../../../../../shared/marshal.js';
 import {ModalsProvider} from '../../../../primitives/modals/ModalsProvider.js';
 import {DeeplinkProvider} from '../../useDeeplink.js';
 import {DraftDocContext, DraftDocContextProvider} from '../../useDraftDoc.js';
@@ -49,10 +50,7 @@ function modulesField(variant: 'dropdown' | 'picker'): schema.ArrayField {
   }) as schema.ArrayField;
 }
 
-function renderArrayField(
-  field: schema.ArrayField,
-  initialValue?: Record<string, any>
-) {
+function renderArrayField(field: schema.ArrayField, initialValue?: any) {
   const controller = initialValue
     ? new InMemoryDraftDocController(initialValue, 'modules')
     : new InMemoryDraftDocController({}, 'test');
@@ -144,9 +142,9 @@ describe('DocEditor.ArrayField', () => {
     // where removing an item threw because the in-memory controller used by
     // rich text block modals had no edit history.
     const controller = renderArrayField(modulesField('dropdown'), {
-      _array: ['a', 'b'],
-      a: {_type: 'Text', body: 'first'},
-      b: {_type: 'Text', body: 'second'},
+      _array: ['abc123', 'def456'],
+      abc123: {_type: 'Text', body: 'first'},
+      def456: {_type: 'Text', body: 'second'},
     });
     const getRenderedItems = () =>
       document.body.querySelectorAll('.DocEditor__ArrayField__item');
@@ -170,13 +168,71 @@ describe('DocEditor.ArrayField', () => {
     await vi.waitFor(() => expect(getRenderedItems().length).toBe(1));
     // The removed item's key is deleted rather than set to `undefined`.
     expect(controller.getValue('modules')).toEqual({
-      _array: ['a'],
-      a: {_type: 'Text', body: 'first'},
+      _array: ['abc123'],
+      abc123: {_type: 'Text', body: 'first'},
     });
     expect(controller.history.peekUndo()?.label).toBe('Removed item');
 
     expect(controller.undo().status).toBe('applied');
     await vi.waitFor(() => expect(getRenderedItems().length).toBe(2));
+    expect(getItems(controller)).toEqual([
+      {_type: 'Text', body: 'first'},
+      {_type: 'Text', body: 'second'},
+    ]);
+  });
+
+  it('auto-repairs a plain array into a valid _array object', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const controller = renderArrayField(modulesField('dropdown'), [
+      {_type: 'Text', body: 'first'},
+      {_type: 'Text', body: 'second'},
+    ]);
+    const getRenderedItems = () =>
+      document.body.querySelectorAll('.DocEditor__ArrayField__item');
+    await vi.waitFor(() => expect(getRenderedItems().length).toBe(2));
+    warn.mockRestore();
+
+    const stored = controller.getValue('modules');
+    expect(Array.isArray(stored._array)).toBe(true);
+    expect(stored._array).toHaveLength(2);
+    for (const key of stored._array) {
+      expect(testValidArrayKey(key)).toBe(true);
+    }
+    expect(
+      Object.keys(stored)
+        .filter((k) => k !== '_array')
+        .sort()
+    ).toEqual([...stored._array].sort());
+    expect(getItems(controller)).toEqual([
+      {_type: 'Text', body: 'first'},
+      {_type: 'Text', body: 'second'},
+    ]);
+    // Auto-repair does not pollute the undo stack.
+    expect(controller.history.peekUndo()).toBeUndefined();
+  });
+
+  it('auto-repairs malformed _array objects with bad/mismatched keys', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const controller = renderArrayField(modulesField('dropdown'), {
+      _array: ['item-1', 'missing'],
+      'item-1': {_type: 'Text', body: 'first'},
+      extra: {_type: 'Text', body: 'second'},
+    });
+    const getRenderedItems = () =>
+      document.body.querySelectorAll('.DocEditor__ArrayField__item');
+    await vi.waitFor(() => expect(getRenderedItems().length).toBe(2));
+    warn.mockRestore();
+
+    const stored = controller.getValue('modules');
+    expect(stored._array).toHaveLength(2);
+    for (const key of stored._array) {
+      expect(testValidArrayKey(key)).toBe(true);
+    }
+    expect(
+      Object.keys(stored)
+        .filter((k) => k !== '_array')
+        .sort()
+    ).toEqual([...stored._array].sort());
     expect(getItems(controller)).toEqual([
       {_type: 'Text', body: 'first'},
       {_type: 'Text', body: 'second'},

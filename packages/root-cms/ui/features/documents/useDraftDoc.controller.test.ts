@@ -280,4 +280,26 @@ describe('DraftDocController', () => {
     expect(updateDocMock).toHaveBeenCalledTimes(1);
     expect(showNotificationMock).not.toHaveBeenCalled();
   });
+
+  it('repairKey persists without undo history when editable, and only updates local store when readOnly', async () => {
+    const editable = new DraftDocController('pages/index');
+    editable.autoSave = false;
+    const repaired = {_array: ['aB3xK9'], aB3xK9: {title: 'Hi'}};
+    editable.repairKey('fields.modules', repaired);
+    expect(editable.getValue('fields.modules')).toEqual(repaired);
+    expect(editable.history.peekUndo()).toBeUndefined();
+    await editable.flush();
+    expect(updateDocMock).toHaveBeenCalledTimes(1);
+    const payload = updateDocMock.mock.calls[0][1] as Record<string, any>;
+    expect(payload['fields.modules']).toEqual(repaired);
+
+    updateDocMock.mockClear();
+    const readOnly = new DraftDocController('pages/index');
+    readOnly.readOnly = true;
+    readOnly.autoSave = false;
+    readOnly.repairKey('fields.modules', repaired);
+    expect(readOnly.getValue('fields.modules')).toEqual(repaired);
+    await readOnly.flush();
+    expect(updateDocMock).not.toHaveBeenCalled();
+  });
 });

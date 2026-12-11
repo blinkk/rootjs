@@ -75,6 +75,19 @@ export class InMemoryDraftDocController extends EventListener {
     this.applyUpdates({[key]: value});
   }
 
+  /**
+   * Auto-repairs a malformed key without capturing an undo history entry.
+   * Mirrors `DraftDocController.repairKey()`.
+   */
+  repairKey(key: string, value: any) {
+    this.isApplyingHistory = true;
+    try {
+      this.applyUpdates({[key]: value});
+    } finally {
+      this.isApplyingHistory = false;
+    }
+  }
+
   async updateKeys(updates: Record<string, any>) {
     this.applyUpdates(updates);
   }

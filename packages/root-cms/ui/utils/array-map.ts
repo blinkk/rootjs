@@ -1,3 +1,5 @@
+import {generateArrayKey} from '../../shared/marshal.js';
+
 export interface ArrayMap {
   [key: string]: any;
   _array: string[];
@@ -9,8 +11,13 @@ export interface ArrayMap {
  */
 export function toArrayMap(arr: any[]): ArrayMap {
   const arrayMap: ArrayMap = {_array: []};
+  const used = new Set<string>();
   arr.forEach((item) => {
-    const key = arrayKey();
+    let key = arrayKey();
+    while (used.has(key)) {
+      key = arrayKey();
+    }
+    used.add(key);
     arrayMap._array.push(key);
     arrayMap[key] = item;
   });
@@ -18,12 +25,5 @@ export function toArrayMap(arr: any[]): ArrayMap {
 }
 
 export function arrayKey() {
-  const result = [];
-  const chars =
-    'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  const charsLength = chars.length;
-  for (let i = 0; i < 6; i++) {
-    result.push(chars.charAt(Math.floor(Math.random() * charsLength)));
-  }
-  return result.join('');
+  return generateArrayKey();
 }
