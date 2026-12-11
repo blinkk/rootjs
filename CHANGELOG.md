@@ -6,6 +6,23 @@ are documented in this file.
 
 <!-- releases -->
 
+## 4.9.0 (2026-12-11)
+
+### Minor Changes
+
+- **root, root-cms**: add unified startup checks and migrations framework ([#1699](https://github.com/blinkk/rootjs/pull/1699))
+- **root-cms**: add visual snapshots and visual diffs to CMS ([#1701](https://github.com/blinkk/rootjs/pull/1701))
+
+### Patch Changes
+
+- **root-cms**: add custom thumbnail support for CMS design prototypes ([#1703](https://github.com/blinkk/rootjs/pull/1703))
+- **root**: fix getStaticPaths for optional catch-all segments ([#1695](https://github.com/blinkk/rootjs/pull/1695))
+- **root-cms**: use storage.legacyObjectReader for public GCS bucket access in root-cms setup ([#1697](https://github.com/blinkk/rootjs/pull/1697))
+- **root-cms**: add startup check for GCS bucket public object listing permissions ([#1700](https://github.com/blinkk/rootjs/pull/1700))
+- **root-cms**: add rich text and markdown formatting to create task composer ([#1698](https://github.com/blinkk/rootjs/pull/1698))
+- **root-cms**: tag collection id when porting and saving v1 translations ([#1702](https://github.com/blinkk/rootjs/pull/1702))
+- **root-cms**: validate and auto-repair _array object formatting ([#1704](https://github.com/blinkk/rootjs/pull/1704))
+
 ## 4.8.0 (2026-12-07)
 
 - **root, root-cms, create-root, root-password-protect**: upgrade degit and other dependencies to fix security advisories ([#1687](https://github.com/blinkk/rootjs/pull/1687))
