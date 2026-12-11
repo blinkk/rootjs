@@ -1,6 +1,8 @@
 import {IconCircleCheckFilled} from '@tabler/icons-preact';
 import {useEffect, useMemo, useState} from 'preact/hooks';
 import * as schema from '../../../../../core/schema.js';
+import {isValidVersionId} from '../../../../../shared/snapshots.js';
+import {lazyComponent} from '../../../../app/lazy-component.js';
 import {JsDiff} from '../../../../components/JsDiff/JsDiff.js';
 import {useLocalStorage} from '../../../../hooks/useLocalStorage.js';
 import {Button} from '../../../../primitives/Button/Button.js';
@@ -13,16 +15,23 @@ import {withTimeout} from '../../../../utils/with-timeout.js';
 import {testAiEnabled} from '../../../ai/ai.js';
 import {AiSummary} from '../../../ai/components/AiSummary/AiSummary.js';
 import {fetchCollectionSchema} from '../../../collections/collection.js';
+import {testCollectionSupportsSnapshots} from '../../../snapshots/snapshots-utils.js';
 import {diffDocFields} from '../../doc-changes.js';
 import {LocalesDiff, diffDocLocales} from '../../doc-diff.js';
 import {CMSDoc, cmsReadDocVersion, unmarshalData} from '../../doc.js';
 import {DocChanges} from '../DocChanges/DocChanges.js';
 
+const VisualDiffViewer = lazyComponent(() =>
+  import('../../../snapshots/components/VisualDiffViewer/VisualDiffViewer.js').then(
+    (m) => m.VisualDiffViewer
+  )
+);
+
 /**
- * How the diff is shown: field-by-field changes labeled using the schema, or
- * the raw JSON.
+ * How the diff is shown: field-by-field changes labeled using the schema,
+ * side-by-side visual screenshots, or the raw JSON.
  */
-export type DocDiffView = 'changes' | 'json';
+export type DocDiffView = 'changes' | 'visual' | 'json';
 
 const VIEW_STORAGE_KEY = 'root::DocDiffViewer::view';
 
@@ -56,6 +65,16 @@ export interface DocDiffViewerProps {
    * snapshot.
    */
   docs?: {left: CMSDoc | null; right: CMSDoc | null};
+  /**
+   * Overrides the persisted view for this instance (e.g. from a "Visual diff"
+   * button or `?view=visual`); users can still switch tabs locally.
+   */
+  initialView?: DocDiffView;
+  /**
+   * Defers visual diff iframe capture until the user clicks "Load visual diff"
+   * (e.g. on multi-doc views like `ReleasePage`).
+   */
+  deferVisualLoad?: boolean;
 }
 
 export function DocDiffViewer(props: DocDiffViewerProps) {
@@ -70,7 +89,42 @@ export function DocDiffViewer(props: DocDiffViewerProps) {
     VIEW_STORAGE_KEY,
     'changes'
   );
-  const view: DocDiffView = storedView === 'json' ? 'json' : 'changes';
+  const [localView, setLocalView] = useState<DocDiffView | undefined>(
+    props.initialView
+  );
+
+  useEffect(() => {
+    if (props.initialView) {
+      setLocalView(props.initialView);
+    }
+  }, [props.initialView]);
+
+  const leftCol = left.docId.split('/')[0];
+  const rightCol = right.docId.split('/')[0];
+  const canShowVisual =
+    testCollectionSupportsSnapshots(leftCol) &&
+    testCollectionSupportsSnapshots(rightCol) &&
+    isValidVersionId(String(left.versionId)) &&
+    isValidVersionId(String(right.versionId));
+
+  const rawView: DocDiffView = props.initialView
+    ? localView || props.initialView
+    : storedView;
+  const activeView: DocDiffView =
+    rawView === 'json'
+      ? 'json'
+      : rawView === 'visual' && canShowVisual
+        ? 'visual'
+        : 'changes';
+  const [hasOpenedVisual, setHasOpenedVisual] = useState(
+    activeView === 'visual'
+  );
+
+  useEffect(() => {
+    if (activeView === 'visual' && canShowVisual) {
+      setHasOpenedVisual(true);
+    }
+  }, [activeView, canShowVisual]);
 
   const showAiSummary =
     testAiEnabled() &&
@@ -84,6 +138,17 @@ export function DocDiffViewer(props: DocDiffViewerProps) {
   const isIdentical =
     !loading && leftDoc && rightDoc && fieldsIdentical && !localesDiff;
 
+  const resolvedLocales = useMemo(() => {
+    const locales = new Set<string>();
+    for (const locale of leftDoc?.sys?.locales || []) {
+      locales.add(locale);
+    }
+    for (const locale of rightDoc?.sys?.locales || []) {
+      locales.add(locale);
+    }
+    return [...locales];
+  }, [leftDoc?.sys?.locales, rightDoc?.sys?.locales]);
+
   const changes = useMemo(
     () => diffDocFields(collection, leftDoc?.fields, rightDoc?.fields),
     [collection, leftDoc, rightDoc]
@@ -91,7 +156,7 @@ export function DocDiffViewer(props: DocDiffViewerProps) {
 
   const expandUrl = `/cms/compare?left=${toUrlParam(left)}&right=${toUrlParam(
     right
-  )}`;
+  )}${activeView === 'visual' ? '&view=visual' : ''}`;
 
   async function init() {
     setLoading(true);
@@ -164,14 +229,24 @@ export function DocDiffViewer(props: DocDiffViewerProps) {
             className="DocDiffViewer__toolbar__views"
             size="xs"
             aria-label="Diff view"
-            value={view}
-            onValueChange={(value) => setStoredView(value)}
+            value={activeView}
+            onValueChange={(value) => {
+              const next = value as DocDiffView;
+              if (props.initialView) {
+                setLocalView(next);
+              } else {
+                setStoredView(next);
+              }
+            }}
             data={[
               {value: 'changes' as DocDiffView, label: 'Changes'},
+              ...(canShowVisual
+                ? [{value: 'visual' as DocDiffView, label: 'Visual'}]
+                : []),
               {value: 'json' as DocDiffView, label: 'JSON'},
             ]}
           />
-          {view === 'changes' && !isIdentical && (
+          {activeView === 'changes' && !isIdentical && (
             <div className="DocDiffViewer__toolbar__count text-sm text-muted">
               {changes.length === 1 ? '1 change' : `${changes.length} changes`}
             </div>
@@ -209,33 +284,51 @@ export function DocDiffViewer(props: DocDiffViewerProps) {
         <div
           className={cn('DocDiffViewer__diff min-h-70', props.diffClassName)}
         >
-          {isIdentical ? (
-            <div className="DocDiffViewer__identical flex items-center justify-center gap-2 px-5 py-10 font-sans text-sm text-muted">
-              <IconCircleCheckFilled size={20} />
-              <span>No changes. Both versions are identical.</span>
-            </div>
-          ) : (
-            <>
-              {localesDiff && <LocalesDiffRow diff={localesDiff} />}
-              {fieldsIdentical ? (
-                <div className={NO_FIELD_CHANGES_CLASSES}>
-                  No field changes.
-                </div>
-              ) : view === 'changes' ? (
-                changes.length > 0 ? (
-                  <DocChanges changes={changes} />
-                ) : (
-                  <div className={NO_FIELD_CHANGES_CLASSES}>
-                    No content changes. Only hidden data changed, such as field
-                    settings or editor metadata. Switch to the JSON view to see
-                    it.
-                  </div>
-                )
-              ) : (
-                <JsDiff oldCode={leftData} newCode={rightData} />
+          {(hasOpenedVisual || activeView === 'visual') && canShowVisual && (
+            <div
+              hidden={activeView !== 'visual'}
+              className={cn(
+                'DocDiffViewer__visualPane',
+                activeView !== 'visual' && 'hidden'
               )}
-            </>
+            >
+              <VisualDiffViewer
+                className="p-3 font-sans"
+                left={left}
+                right={right}
+                locales={resolvedLocales}
+                deferLoad={props.deferVisualLoad}
+              />
+            </div>
           )}
+          {activeView !== 'visual' &&
+            (isIdentical ? (
+              <div className="DocDiffViewer__identical flex items-center justify-center gap-2 px-5 py-10 font-sans text-sm text-muted">
+                <IconCircleCheckFilled size={20} />
+                <span>No changes. Both versions are identical.</span>
+              </div>
+            ) : (
+              <>
+                {localesDiff && <LocalesDiffRow diff={localesDiff} />}
+                {fieldsIdentical ? (
+                  <div className={NO_FIELD_CHANGES_CLASSES}>
+                    No field changes.
+                  </div>
+                ) : activeView === 'changes' ? (
+                  changes.length > 0 ? (
+                    <DocChanges changes={changes} />
+                  ) : (
+                    <div className={NO_FIELD_CHANGES_CLASSES}>
+                      No content changes. Only hidden data changed, such as
+                      field settings or editor metadata. Switch to the JSON view
+                      to see it.
+                    </div>
+                  )
+                ) : (
+                  <JsDiff oldCode={leftData} newCode={rightData} />
+                )}
+              </>
+            ))}
         </div>
       </div>
     </>

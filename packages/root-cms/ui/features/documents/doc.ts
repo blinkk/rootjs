@@ -22,6 +22,7 @@ import {
   QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import {testValidRichTextData} from '../../../shared/richtext.js';
+import type {VersionSnapshots} from '../../../shared/snapshots.js';
 import {generateKeyAfter} from '../../../shared/sort-key.js';
 import {GoogleSheetId} from '../../integrations/gsheets.js';
 import {MultiBatch} from '../../utils/batch.js';
@@ -109,6 +110,7 @@ export type Version = CMSDoc & {
   _versionId: string;
   tags?: string[];
   publishMessage?: string;
+  snapshots?: VersionSnapshots;
 };
 
 export async function cmsDeleteDoc(docId: string) {
@@ -183,8 +185,9 @@ export async function cmsDeleteDoc(docId: string) {
 export async function cmsPublishDoc(
   docId: string,
   options?: {publishMessage?: string; checksAudit?: PublishChecksAuditMetadata}
-) {
-  await cmsPublishDocs([docId], options);
+): Promise<string | undefined> {
+  const versionIds = await cmsPublishDocs([docId], options);
+  return versionIds[docId];
 }
 
 /**
@@ -214,7 +217,7 @@ export async function cmsPublishDocs(
 ) {
   if (docIds.length === 0) {
     console.log('no docs to publish');
-    return;
+    return {};
   }
 
   const db = window.firebase.db;
@@ -234,6 +237,7 @@ export async function cmsPublishDocs(
     versionTags.push(`release:${options.releaseId}`);
   }
   const recorder = options?.rollbackRecorder;
+  const versionIds: Record<string, string> = {};
   docIds.forEach((docId) => {
     const draftData = draftDocs[docId];
     if (!draftData) {
@@ -253,6 +257,7 @@ export async function cmsPublishDocs(
       versionTags,
       options?.publishMessage
     );
+    versionIds[docId] = versionWrite.versionId;
     // Keep the doc's draft/published/scheduled writes and rollback snapshot
     // atomic within a single underlying batch so they share the server
     // timestamp. The version snapshot and translation locale docs stay in the
@@ -308,6 +313,7 @@ export async function cmsPublishDocs(
   if (commitsBatch) {
     await cmsSyncDependencyGraph(docIds);
   }
+  return versionIds;
 }
 
 /**
@@ -322,6 +328,7 @@ function buildPublishedDocOps(
   versionTags: string[],
   publishMessage?: string
 ): {
+  versionId: string;
   addCoreOps: (batch: MultiBatch) => void;
   addVersionOp: (batch: MultiBatch) => void;
 } {
@@ -370,6 +377,7 @@ function buildPublishedDocOps(
   delete sys.scheduledBy;
   delete sys.scheduledPublishError;
 
+  const versionId = String(Date.now());
   const versionRef = doc(
     db,
     'Projects',
@@ -379,7 +387,7 @@ function buildPublishedDocOps(
     'Drafts',
     slug,
     'Versions',
-    String(Date.now())
+    versionId
   );
   const versionData: any = {
     id: docId,
@@ -396,6 +404,7 @@ function buildPublishedDocOps(
   }
 
   return {
+    versionId,
     addCoreOps(batch: MultiBatch) {
       // Update the "sys" metadata in the draft doc.
       batch.update(draftDocRef, {sys});
@@ -409,6 +418,29 @@ function buildPublishedDocOps(
       batch.set(versionRef, versionData);
     },
   };
+}
+
+/** Saves visual snapshot metadata onto an existing published `Version` doc. */
+export async function cmsSaveVersionSnapshots(
+  docId: string,
+  versionId: string,
+  snapshots: VersionSnapshots
+) {
+  const projectId = window.__ROOT_CTX.rootConfig.projectId;
+  const db = window.firebase.db;
+  const [collectionId, slug] = docId.split('/');
+  const versionRef = doc(
+    db,
+    'Projects',
+    projectId,
+    'Collections',
+    collectionId,
+    'Drafts',
+    slug,
+    'Versions',
+    versionId
+  );
+  await updateDoc(versionRef, {snapshots});
 }
 
 /**

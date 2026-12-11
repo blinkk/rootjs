@@ -238,6 +238,7 @@ export async function renderApp(
     allowedIframeOrigins: cmsConfig.allowedIframeOrigins || [],
     dependencyGraphEnabled:
       resolveDependencyGraphConfig(cmsConfig.dependencyGraph) !== null,
+    snapshotsEnabled: Boolean(cmsConfig.snapshots?.bucket?.trim()),
     // The themes a user can pick between, and which one applies until they
     // do (Settings → Theme).
     theme: {

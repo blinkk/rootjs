@@ -1,17 +1,21 @@
 import {
   IconArrowUpRight,
   IconCopy,
-  IconMessage,
-  IconRocket,
+  IconDots,
+  IconEye,
+  IconGitCompare,
+  IconHistory,
 } from '@tabler/icons-preact';
 import {QueryDocumentSnapshot} from 'firebase/firestore';
 import {useEffect, useRef, useState} from 'preact/hooks';
+import {getSnapshotImageUrl} from '../../../../../shared/snapshots.js';
 import {Text} from '../../../../components/Text/Text.js';
 import {Button} from '../../../../primitives/Button/Button.js';
 import {Checkbox} from '../../../../primitives/Checkbox/Checkbox.js';
 import {IconButton} from '../../../../primitives/IconButton/IconButton.js';
+import {Menu, MenuDivider, MenuItem} from '../../../../primitives/Menu/Menu.js';
 import type {ContextModalProps} from '../../../../primitives/modals/ModalsProvider.js';
-import {Popover} from '../../../../primitives/Popover/Popover.js';
+import {SegmentedControl} from '../../../../primitives/SegmentedControl/SegmentedControl.js';
 import {Spinner} from '../../../../primitives/Spinner/Spinner.js';
 import {
   Table,
@@ -22,9 +26,14 @@ import {
   TableRow,
 } from '../../../../primitives/Table/Table.js';
 import {showNotification} from '../../../../primitives/Toast/toastStore.js';
+import {Tooltip} from '../../../../primitives/Tooltip/Tooltip.js';
 import {notifyErrors} from '../../../../utils/notifications.js';
 import {withTimeout} from '../../../../utils/with-timeout.js';
 import {useCopyDocModal} from '../../../collections/components/CopyDocModal/useCopyDocModal.js';
+import {testCollectionSupportsSnapshots} from '../../../snapshots/snapshots-utils.js';
+import {UserAvatar} from '../../../users/UserAvatar/UserAvatar.js';
+import {UserTag} from '../../../users/UserTag/UserTag.js';
+import {useUserProfile} from '../../../users/useUserProfile.js';
 import {
   Version,
   cmsListVersions,
@@ -32,9 +41,9 @@ import {
   cmsRestoreVersion,
 } from '../../doc.js';
 import {
-  VERSION_HISTORY_MODAL_ID,
   DOC_RESTORED_EVENT,
   type DocRestoredEventDetail,
+  VERSION_HISTORY_MODAL_ID,
 } from './useVersionHistoryModal.js';
 
 const PAGE_SIZE = 50;
@@ -43,6 +52,31 @@ export interface VersionHistoryModalProps {
   [key: string]: unknown;
   docId: string;
   onRestore?: (data: {version: Version}) => any;
+}
+
+/**
+ * Renders a version author's avatar and display name (falling back to the
+ * email local part), with an interactive `UserTag` hover card showing their
+ * full email.
+ */
+function VersionAuthor(props: {email: string}) {
+  const email = props.email || 'Unknown';
+  const {profile} = useUserProfile(email);
+  const displayName = profile?.displayName || email.split('@')[0] || email;
+  return (
+    <UserTag
+      className="VersionHistoryModal__user inline-flex shrink-0 items-center gap-1.5 font-medium text-fg"
+      email={email}
+    >
+      <UserAvatar
+        className="VersionHistoryModal__userAvatar shrink-0"
+        email={email}
+        size={18}
+        withTooltip={false}
+      />
+      <span className="VersionHistoryModal__userName">{displayName}</span>
+    </UserTag>
+  );
 }
 
 export function VersionHistoryModal(
@@ -56,9 +90,11 @@ export function VersionHistoryModal(
   const [hasMore, setHasMore] = useState(false);
   const [selectedVersions, setSelectedVersions] = useState<string[]>([]);
   const [showPublishedOnly, setShowPublishedOnly] = useState(false);
-  const [openTooltip, setOpenTooltip] = useState<string | null>(null);
   const cursorRef = useRef<QueryDocumentSnapshot | null>(null);
   const copyDocModal = useCopyDocModal({fromDocId: docId});
+  const supportsSnapshots = testCollectionSupportsSnapshots(
+    docId.split('/')[0]
+  );
 
   const dateFormat = new Intl.DateTimeFormat('en-US', {
     year: 'numeric',
@@ -155,10 +191,8 @@ export function VersionHistoryModal(
   function toggleVersion(versionId: string) {
     if (selectedVersions.includes(versionId)) {
       setSelectedVersions(selectedVersions.filter((id) => id !== versionId));
-    } else {
-      if (selectedVersions.length < 2) {
-        setSelectedVersions([...selectedVersions, versionId]);
-      }
+    } else if (selectedVersions.length < 2) {
+      setSelectedVersions([...selectedVersions, versionId]);
     }
   }
 
@@ -172,17 +206,27 @@ export function VersionHistoryModal(
       return '#';
     }
 
-    // We want the older one on the left.
-    // Since `versions` is sorted DESC (newest first), the one with higher index is older.
+    // Keep the older version on the left (`versions` is sorted newest-first).
     const idx1 = versions.indexOf(v1);
     const idx2 = versions.indexOf(v2);
-
     const left = idx1 > idx2 ? v1 : v2;
     const right = idx1 > idx2 ? v2 : v1;
 
     const leftParam = toUrlParam(docId, left._versionId);
     const rightParam = toUrlParam(docId, right._versionId);
     return `/cms/compare?left=${leftParam}&right=${rightParam}`;
+  }
+
+  function getCompareWithDraftUrl(version: Version) {
+    const leftParam = toUrlParam(docId, version._versionId);
+    const rightParam = toUrlParam(docId, 'draft');
+    return `/cms/compare?left=${leftParam}&right=${rightParam}`;
+  }
+
+  function getPreviewPageUrl(version: Version) {
+    const docParam = encodeURIComponent(docId).replaceAll('%2F', '/');
+    const verParam = encodeURIComponent(version._versionId);
+    return `/cms/preview?doc=${docParam}&version=${verParam}`;
   }
 
   useEffect(() => {
@@ -203,6 +247,12 @@ export function VersionHistoryModal(
     v.tags?.includes('published')
   );
 
+  const hasAnyStoredSnapshot =
+    supportsSnapshots &&
+    filteredVersions.some((v) =>
+      Boolean(v.snapshots?.thumbnail?.key || v.snapshots?.desktop?.key)
+    );
+
   if (loading) {
     return (
       <div className="VersionHistoryModal VersionHistoryModal--loading flex justify-center py-6">
@@ -210,32 +260,55 @@ export function VersionHistoryModal(
       </div>
     );
   }
+
   const canCompare = selectedVersions.length === 2;
+  const remainingToSelect = Math.max(0, 2 - selectedVersions.length);
+
   return (
     <div className="VersionHistoryModal">
       <div className="VersionHistoryModal__actions flex flex-wrap items-center justify-between gap-3">
-        {canCompare ? (
-          <Button
-            variant="blue"
-            href={getCompareUrl()}
-            target="_blank"
-            iconRight={<IconArrowUpRight />}
-          >
-            Compare
-          </Button>
-        ) : (
-          <Button variant="blue" disabled iconRight={<IconArrowUpRight />}>
-            Compare
-          </Button>
-        )}
+        <div className="VersionHistoryModal__compareGroup flex flex-wrap items-center gap-2.5">
+          {canCompare ? (
+            <Button
+              variant="blue"
+              size="sm"
+              href={getCompareUrl()}
+              target="_blank"
+              iconRight={<IconArrowUpRight />}
+            >
+              Compare (2)
+            </Button>
+          ) : (
+            <Button
+              variant="blue"
+              size="sm"
+              disabled
+              iconRight={<IconArrowUpRight />}
+            >
+              Compare
+            </Button>
+          )}
+          {!canCompare && (
+            <span className="VersionHistoryModal__compareHint text-xs text-muted">
+              Select {remainingToSelect} more to compare
+            </span>
+          )}
+        </div>
+
         {hasPublishedVersions && (
-          <Checkbox
-            label="Published versions only"
-            checked={showPublishedOnly}
-            onChange={(e) => setShowPublishedOnly(e.currentTarget.checked)}
+          <SegmentedControl
+            aria-label="Filter versions"
+            size="xs"
+            value={showPublishedOnly ? 'published' : 'all'}
+            onValueChange={(val) => setShowPublishedOnly(val === 'published')}
+            data={[
+              {value: 'all', label: 'All'},
+              {value: 'published', label: 'Published'},
+            ]}
           />
         )}
       </div>
+
       {filteredVersions.length === 0 ? (
         <Text className="VersionHistoryModal__versionsEmpty mt-5" size="body">
           <p>No versions found.</p>
@@ -246,26 +319,30 @@ export function VersionHistoryModal(
       ) : (
         <>
           <Table
-            className="VersionHistoryModal__versions mt-5"
+            hover
+            className="VersionHistoryModal__versions mt-3"
             label="Versions"
           >
             <TableHead>
               <TableRow>
-                <TableHeaderCell className="w-10">
+                <TableHeaderCell className="w-9">
                   <span className="sr-only">Select</span>
                 </TableHeaderCell>
-                <TableHeaderCell>modified at</TableHeaderCell>
-                <TableHeaderCell className="hidden sm:table-cell">
-                  modified by
-                </TableHeaderCell>
-                <TableHeaderCell className="hidden sm:table-cell">
-                  actions
+                {hasAnyStoredSnapshot && (
+                  <TableHeaderCell className="w-16">Preview</TableHeaderCell>
+                )}
+                <TableHeaderCell>Version</TableHeaderCell>
+                <TableHeaderCell className="w-20 text-right">
+                  <span className="sr-only">Actions</span>
                 </TableHeaderCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {filteredVersions.map((version) => {
                 const isDraft = version._versionId === 'draft';
+                const isPublished = Boolean(
+                  version.tags?.includes('published')
+                );
                 const isSelected = selectedVersions.includes(
                   version._versionId
                 );
@@ -273,34 +350,18 @@ export function VersionHistoryModal(
                 const modifiedAt = dateFormat.format(
                   version.sys.modifiedAt.toDate()
                 );
-                const messageKey = `${version._versionId}-message`;
-                const releaseKey = `${version._versionId}-release`;
                 const releaseTag = version.tags?.find((tag) =>
                   tag.startsWith('release:')
                 );
                 const releaseId = releaseTag?.replace('release:', '');
+                const thumbKey =
+                  version.snapshots?.thumbnail?.key ||
+                  version.snapshots?.desktop?.key;
+                const previewPageUrl = getPreviewPageUrl(version);
 
-                const buttons = (
-                  <div className="VersionHistoryModal__versions__buttons flex flex-wrap gap-2">
-                    {!isDraft && (
-                      <>
-                        <Button size="xs" onClick={() => restore(version)}>
-                          restore
-                        </Button>
-                        <Button
-                          size="xs"
-                          onClick={() => copyToNewDoc(version)}
-                          icon={<IconCopy />}
-                        >
-                          copy to doc
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                );
                 return (
                   <TableRow key={version._versionId}>
-                    <TableCell>
+                    <TableCell className="align-middle">
                       <Checkbox
                         aria-label={`Select version ${modifiedAt}`}
                         checked={isSelected}
@@ -309,91 +370,159 @@ export function VersionHistoryModal(
                         className="VersionHistoryModal__versions__checkbox"
                       />
                     </TableCell>
-                    <TableCell>
-                      <div className="VersionHistoryModal__versions__modifiedAt flex items-center gap-1">
-                        <Text
-                          size="body-sm"
-                          className="VersionHistoryModal__versions__modifiedAt__text flex-1 whitespace-nowrap"
-                        >
-                          {isDraft ? (
-                            <span title="Current Draft">
-                              {modifiedAt} (Latest)
+
+                    {hasAnyStoredSnapshot && (
+                      <TableCell className="align-middle">
+                        {thumbKey ? (
+                          <a
+                            href={previewPageUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            aria-label={`Preview snapshot for ${modifiedAt}`}
+                            className="VersionHistoryModal__snapshotThumb block h-10 w-14 overflow-hidden rounded-sm border border-solid border-border bg-surface-hover transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus"
+                          >
+                            <img
+                              src={getSnapshotImageUrl(thumbKey)}
+                              alt=""
+                              loading="lazy"
+                              className="block size-full object-cover object-top"
+                            />
+                          </a>
+                        ) : (
+                          <div
+                            aria-hidden="true"
+                            className="VersionHistoryModal__snapshotEmpty flex h-10 w-14 items-center justify-center rounded-sm border border-border bg-surface-hover text-xs text-subtle"
+                          >
+                            —
+                          </div>
+                        )}
+                      </TableCell>
+                    )}
+
+                    <TableCell className="w-full max-w-0 align-middle">
+                      <div className="VersionHistoryModal__versions__modifiedAt flex flex-wrap items-center gap-1.5">
+                        {supportsSnapshots ? (
+                          <a
+                            href={previewPageUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="VersionHistoryModal__versions__modifiedAt__text font-sans text-sm font-medium text-fg no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                          >
+                            {modifiedAt}
+                          </a>
+                        ) : (
+                          <span className="VersionHistoryModal__versions__modifiedAt__text text-sm font-medium text-fg">
+                            {modifiedAt}
+                          </span>
+                        )}
+                        {isDraft && (
+                          <span className="VersionHistoryModal__draftLabel text-xs font-medium text-warning">
+                            · Latest draft
+                          </span>
+                        )}
+                        {!isDraft && isPublished && (
+                          <span className="VersionHistoryModal__publishedLabel text-xs font-medium text-success">
+                            · Published
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="VersionHistoryModal__meta mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted">
+                        <VersionAuthor email={version.sys.modifiedBy} />
+                        {version.publishMessage ? (
+                          <Tooltip
+                            label={
+                              releaseId
+                                ? `${version.publishMessage} (${releaseId})`
+                                : version.publishMessage
+                            }
+                            placement="bottom"
+                          >
+                            <span className="VersionHistoryModal__message min-w-0 truncate">
+                              — {version.publishMessage}
+                              {releaseId ? ` (${releaseId})` : ''}
                             </span>
-                          ) : (
-                            <>
-                              {modifiedAt}
-                              {version.tags?.includes('published') && (
-                                <span className="VersionHistoryModal__publishedLabel ml-1 opacity-50">
-                                  (Published)
-                                </span>
-                              )}
-                            </>
-                          )}
-                        </Text>
-                        {version.publishMessage && (
-                          <Popover
-                            withArrow
-                            open={openTooltip === messageKey}
-                            onOpenChange={(open) =>
-                              setOpenTooltip(open ? messageKey : null)
-                            }
-                            placement="right"
-                            width={320}
-                            label="Publish message"
+                          </Tooltip>
+                        ) : (
+                          releaseId && (
+                            <span className="VersionHistoryModal__release min-w-0 truncate">
+                              ({releaseId})
+                            </span>
+                          )
+                        )}
+                      </div>
+                    </TableCell>
+
+                    <TableCell className="align-middle">
+                      <div className="VersionHistoryModal__versions__buttons flex items-center justify-end gap-1">
+                        {supportsSnapshots && (
+                          <IconButton
+                            size="xs"
+                            variant="subtle"
+                            label="Preview version"
+                            tooltipPlacement="left"
+                            href={previewPageUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="VersionHistoryModal__previewButton"
+                          >
+                            <IconEye />
+                          </IconButton>
+                        )}
+                        {!isDraft ? (
+                          <Menu
+                            placement="bottom-end"
                             trigger={
                               <IconButton
                                 size="xs"
-                                label="Publish message"
-                                className="VersionHistoryModal__messageIcon"
+                                variant="subtle"
+                                label={`Actions for version ${modifiedAt}`}
+                                className="VersionHistoryModal__menuButton"
                               >
-                                <IconMessage />
+                                <IconDots />
                               </IconButton>
                             }
                           >
-                            <div className="VersionHistoryModal__message whitespace-pre-line text-sm leading-normal">
-                              {version.publishMessage}
-                            </div>
-                          </Popover>
-                        )}
-                        {releaseId && (
-                          <Popover
-                            withArrow
-                            open={openTooltip === releaseKey}
-                            onOpenChange={(open) =>
-                              setOpenTooltip(open ? releaseKey : null)
-                            }
-                            placement="right"
-                            width={320}
-                            label="Release"
-                            trigger={
-                              <IconButton
-                                size="xs"
-                                label="Release"
-                                className="VersionHistoryModal__messageIcon"
+                            {supportsSnapshots && (
+                              <MenuItem
+                                icon={<IconEye />}
+                                href={previewPageUrl}
+                                target="_blank"
+                                rel="noreferrer"
                               >
-                                <IconRocket />
-                              </IconButton>
-                            }
-                          >
-                            <div className="VersionHistoryModal__message whitespace-pre-line text-sm leading-normal">
-                              <strong>Release:</strong> {releaseId}
-                            </div>
-                          </Popover>
+                                Preview version
+                              </MenuItem>
+                            )}
+                            <MenuItem
+                              icon={<IconGitCompare />}
+                              href={getCompareWithDraftUrl(version)}
+                              target="_blank"
+                            >
+                              Compare with latest
+                            </MenuItem>
+                            <MenuDivider />
+                            <MenuItem
+                              icon={<IconHistory />}
+                              onClick={() => restore(version)}
+                            >
+                              Restore version
+                            </MenuItem>
+                            <MenuItem
+                              icon={<IconCopy />}
+                              onClick={() => copyToNewDoc(version)}
+                            >
+                              Copy to new doc…
+                            </MenuItem>
+                          </Menu>
+                        ) : (
+                          supportsSnapshots && (
+                            <span
+                              aria-hidden="true"
+                              className="size-control-xs shrink-0"
+                            />
+                          )
                         )}
                       </div>
-                      {/* On phones the other columns fold into this cell. */}
-                      <div className="VersionHistoryModal__versions__mobileMeta mt-1 flex flex-col gap-2 sm:hidden">
-                        <Text size="body-sm" className="text-muted">
-                          {version.sys.modifiedBy}
-                        </Text>
-                        {!isDraft && buttons}
-                      </div>
-                    </TableCell>
-                    <TableCell className="hidden sm:table-cell">
-                      <Text size="body-sm">{version.sys.modifiedBy}</Text>
-                    </TableCell>
-                    <TableCell className="hidden sm:table-cell">
-                      {buttons}
                     </TableCell>
                   </TableRow>
                 );

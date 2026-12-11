@@ -1247,6 +1247,7 @@ ReleasePage.Changes = (props: {
                 left={{docId: selected.docId, versionId: labels.before}}
                 right={{docId: selected.docId, versionId: labels.after}}
                 docs={{left: selected.before, right: selected.after}}
+                deferVisualLoad={true}
                 showAiSummary={false}
               />
             </>

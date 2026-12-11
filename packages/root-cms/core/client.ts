@@ -61,6 +61,7 @@ export {
 } from './read-cache-fs-store.js';
 import {toDocEditOperations, type Proposal} from '../shared/proposal.js';
 import {normalizeSlug} from '../shared/slug.js';
+import {isValidVersionId} from '../shared/snapshots.js';
 import {hashStr} from '../shared/strings.js';
 import {AssetLibrary} from './assets.js';
 import {AdminBatchTarget, AdminBatchWriter} from './batch.js';
@@ -1039,6 +1040,56 @@ export class RootCMSClient {
       return proposed as Doc<Fields>;
     }
     return null;
+  }
+
+  /**
+   * Retrieves a specific version of a doc (`'draft'`, `'published'`, or a
+   * Firestore version document ID under `Drafts/<slug>/Versions/<versionId>`).
+   *
+   * NOTE: Performs no user authentication or role check itself. Any HTTP
+   * handler exposing version reads must sit behind `cmsPlugin()`'s
+   * `?preview=true` login middleware or `requireCmsLogin()`.
+   */
+  async getDocVersion<T = Doc>(
+    collectionId: string,
+    slug: string,
+    versionId: string
+  ): Promise<(T & {tags?: string[]; publishMessage?: string}) | null> {
+    if (!isValidVersionId(versionId)) {
+      return null;
+    }
+    if (versionId === 'draft') {
+      return (await this.getDoc(collectionId, slug, {mode: 'draft'})) as
+        (T & {tags?: string[]; publishMessage?: string}) | null;
+    }
+    if (versionId === 'published') {
+      return (await this.getDoc(collectionId, slug, {mode: 'published'})) as
+        (T & {tags?: string[]; publishMessage?: string}) | null;
+    }
+    if (!collectionId) {
+      throw new Error('collectionId is required');
+    }
+    if (!slug) {
+      throw new Error('slug is required');
+    }
+
+    const normalizedSlug = normalizeSlug(slug);
+    if (
+      !normalizedSlug ||
+      Buffer.byteLength(normalizedSlug, 'utf8') > FIRESTORE_DOC_ID_MAX_BYTES
+    ) {
+      return null;
+    }
+
+    const dbPath = `Projects/${this.projectId}/Collections/${collectionId}/Drafts/${normalizedSlug}/Versions/${versionId}`;
+    const docSnapshot = await this.db.doc(dbPath).get();
+    if (!docSnapshot.exists) {
+      return null;
+    }
+    return unmarshalData(docSnapshot.data()) as T & {
+      tags?: string[];
+      publishMessage?: string;
+    };
   }
 
   /**

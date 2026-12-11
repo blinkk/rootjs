@@ -10,10 +10,17 @@ import {getApps, initializeApp} from 'firebase-admin/app';
 import {Timestamp, getFirestore} from 'firebase-admin/firestore';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {parseProposal} from '../shared/proposal.js';
+import {PREVIEW_MODE_HEADER} from '../shared/snapshots.js';
 import {RootCMSClient} from './client.js';
 import {FileSystemReadCacheStore} from './read-cache-fs-store.js';
 import {ReadCache} from './read-cache.js';
-import {CreateRouteOptions, Route, createRoute, getMode} from './route.js';
+import {
+  CreateRouteOptions,
+  Route,
+  createRoute,
+  getMode,
+  getPreviewDoc,
+} from './route.js';
 
 const FIREBASE_PROJECT_ID = 'rootjs-cms-admin-tests';
 
@@ -1184,5 +1191,335 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('createRoute', () => {
       vi.unstubAllEnvs();
       await fs.rm(dir, {recursive: true, force: true});
     }
+  });
+
+  it('stamps preview header and private cache-control for draft and published previews', async () => {
+    await seedDoc(cmsClient, 'Pages/about');
+    await seedDoc(cmsClient, 'Pages/about', {mode: 'draft'});
+    await cmsClient.db
+      .doc(`Projects/${cmsClient.projectId}/Collections/Pages/Drafts/about`)
+      .update({'fields.title': 'Draft Title'});
+
+    const draftResult = await renderRoute(
+      rootConfig,
+      {collection: 'Pages', previewOnly: true},
+      {slug: 'about', query: {preview: 'true'}}
+    );
+    expect(draftResult.rendered).toBe(true);
+    expect(draftResult.props.mode).toBe('draft');
+    expect(draftResult.props.doc.fields.title).toBe('Draft Title');
+    expect(draftResult.headers[PREVIEW_MODE_HEADER]).toBe('draft');
+    expect(draftResult.headers['cache-control']).toBe('private');
+
+    const publishedResult = await renderRoute(
+      rootConfig,
+      {collection: 'Pages', previewOnly: true},
+      {slug: 'about', query: {preview: 'true', mode: 'published'}}
+    );
+    expect(publishedResult.rendered).toBe(true);
+    expect(publishedResult.props.mode).toBe('published');
+    expect(publishedResult.props.doc.fields.title).toBe(
+      'Title for Pages/about'
+    );
+    expect(publishedResult.headers[PREVIEW_MODE_HEADER]).toBe('published');
+    expect(publishedResult.headers['cache-control']).toBe('private, no-store');
+  });
+
+  it('renders historical versions with ?preview=true&version=<id>', async () => {
+    await seedDoc(cmsClient, 'Pages/about', {mode: 'draft'});
+    await seedDoc(cmsClient, 'Global/header', {mode: 'draft'});
+    await seedDoc(cmsClient, 'Global/header', {mode: 'published'});
+    await cmsClient.db
+      .doc(`Projects/${cmsClient.projectId}/Collections/Global/Drafts/header`)
+      .update({'fields.title': 'Draft Header'});
+    await cmsClient.db
+      .doc(
+        `Projects/${cmsClient.projectId}/Collections/Global/Published/header`
+      )
+      .update({'fields.title': 'Published Header'});
+
+    const tm = cmsClient.getTranslationsManager();
+    await tm.saveTranslations('Pages/about', {
+      hello: {de: 'hallo (published)'},
+    });
+    await tm.publishTranslationsBulk(['Pages/about']);
+    await tm.saveTranslations('Pages/about', {
+      hello: {de: 'hallo (draft)'},
+    });
+
+    // Seed a draft-tagged historical version and a published-tagged version.
+    const versionsPath = `Projects/${cmsClient.projectId}/Collections/Pages/Drafts/about/Versions`;
+    await cmsClient.db.doc(`${versionsPath}/1000`).set({
+      id: 'Pages/about',
+      collection: 'Pages',
+      slug: 'about',
+      sys: {
+        createdAt: Timestamp.fromMillis(500),
+        createdBy: 'test',
+        modifiedAt: Timestamp.fromMillis(1000),
+        modifiedBy: 'test',
+        locales: ['en', 'de'],
+      },
+      fields: {title: 'Version 1000 (draft)'},
+    });
+    await cmsClient.db.doc(`${versionsPath}/2000`).set({
+      id: 'Pages/about',
+      collection: 'Pages',
+      slug: 'about',
+      tags: ['published'],
+      sys: {
+        createdAt: Timestamp.fromMillis(500),
+        createdBy: 'test',
+        modifiedAt: Timestamp.fromMillis(2000),
+        modifiedBy: 'test',
+        publishedAt: Timestamp.fromMillis(2000),
+        publishedBy: 'test',
+        locales: ['en', 'de'],
+      },
+      fields: {title: 'Version 2000 (published)'},
+    });
+
+    const routeOptions: CreateRouteOptions = {
+      collection: 'Pages',
+      previewOnly: true,
+      batchRequest: (req) => req.addDoc('Global/header'),
+      preRenderHook: (props, ctx) => ({
+        ...props,
+        header: ctx.batchResponse!.getDoc('Global/header'),
+      }),
+    };
+
+    const draftVersionResult = await renderRoute(rootConfig, routeOptions, {
+      slug: 'about',
+      locale: 'de',
+      query: {preview: 'true', version: '1000'},
+    });
+    expect(draftVersionResult.rendered).toBe(true);
+    expect(draftVersionResult.props.mode).toBe('draft');
+    expect(draftVersionResult.props.doc.fields.title).toBe(
+      'Version 1000 (draft)'
+    );
+    expect(draftVersionResult.props.doc.sys.modifiedAt).toBe(1000);
+    expect(draftVersionResult.props.header.fields.title).toBe('Draft Header');
+    expect(draftVersionResult.translations).toEqual({
+      hello: 'hallo (draft)',
+    });
+    expect(draftVersionResult.headers[PREVIEW_MODE_HEADER]).toBe(
+      'version:1000'
+    );
+    expect(draftVersionResult.headers['cache-control']).toBe(
+      'private, no-store'
+    );
+
+    const publishedVersionResult = await renderRoute(rootConfig, routeOptions, {
+      slug: 'about',
+      locale: 'de',
+      query: {preview: 'true', version: '2000'},
+    });
+    expect(publishedVersionResult.rendered).toBe(true);
+    expect(publishedVersionResult.props.mode).toBe('published');
+    expect(publishedVersionResult.props.doc.fields.title).toBe(
+      'Version 2000 (published)'
+    );
+    expect(publishedVersionResult.props.header.fields.title).toBe(
+      'Published Header'
+    );
+    expect(publishedVersionResult.translations).toEqual({
+      hello: 'hallo (published)',
+    });
+    expect(publishedVersionResult.headers[PREVIEW_MODE_HEADER]).toBe(
+      'version:2000'
+    );
+    expect(publishedVersionResult.headers['cache-control']).toBe(
+      'private, no-store'
+    );
+
+    const invalidVersionResult = await renderRoute(rootConfig, routeOptions, {
+      slug: 'about',
+      locale: 'de',
+      query: {preview: 'true', version: '../bad'},
+    });
+    expect(invalidVersionResult.notFound).toBe(true);
+
+    const missingVersionResult = await renderRoute(rootConfig, routeOptions, {
+      slug: 'about',
+      locale: 'de',
+      query: {preview: 'true', version: '999999'},
+    });
+    expect(missingVersionResult.notFound).toBe(true);
+  });
+
+  it('resolves docs via getPreviewDoc()', async () => {
+    await seedDoc(cmsClient, 'Pages/about');
+    await seedDoc(cmsClient, 'Pages/about', {mode: 'draft'});
+    await cmsClient.db
+      .doc(`Projects/${cmsClient.projectId}/Collections/Pages/Drafts/about`)
+      .update({'fields.title': 'Draft Title'});
+    await cmsClient.db
+      .doc(
+        `Projects/${cmsClient.projectId}/Collections/Pages/Drafts/about/Versions/3000`
+      )
+      .set({
+        id: 'Pages/about',
+        collection: 'Pages',
+        slug: 'about',
+        tags: ['published'],
+        sys: {
+          createdAt: Timestamp.now(),
+          createdBy: 'test',
+          modifiedAt: Timestamp.now(),
+          modifiedBy: 'test',
+        },
+        fields: {title: 'Version 3000'},
+      });
+
+    const createRes = () => {
+      const headers: Record<string, string> = {};
+      return {
+        headers,
+        setHeader: (name: string, value: string) => {
+          headers[name.toLowerCase()] = value;
+        },
+      } as any;
+    };
+
+    const nonPreviewRes = createRes();
+    const nonPreview = await getPreviewDoc(
+      {query: {}} as any,
+      cmsClient,
+      'Pages',
+      'about',
+      nonPreviewRes
+    );
+    expect(nonPreview.isPreview).toBe(false);
+    expect(nonPreview.mode).toBe('published');
+    expect(nonPreview.doc?.fields.title).toBe('Title for Pages/about');
+    expect(nonPreviewRes.headers).toEqual({});
+
+    const draftRes = createRes();
+    const draft = await getPreviewDoc(
+      {query: {preview: 'true'}} as any,
+      cmsClient,
+      'Pages',
+      'about',
+      draftRes
+    );
+    expect(draft.isPreview).toBe(true);
+    expect(draft.mode).toBe('draft');
+    expect(draft.doc?.fields.title).toBe('Draft Title');
+    expect(draftRes.headers[PREVIEW_MODE_HEADER]).toBe('draft');
+    expect(draftRes.headers['cache-control']).toBe('private');
+
+    const pubRes = createRes();
+    const pub = await getPreviewDoc(
+      {query: {preview: 'true', mode: 'published'}} as any,
+      cmsClient,
+      'Pages',
+      'about',
+      pubRes
+    );
+    expect(pub.isPreview).toBe(true);
+    expect(pub.mode).toBe('published');
+    expect(pub.doc?.fields.title).toBe('Title for Pages/about');
+    expect(pubRes.headers[PREVIEW_MODE_HEADER]).toBe('published');
+    expect(pubRes.headers['cache-control']).toBe('private, no-store');
+
+    const verRes = createRes();
+    const ver = await getPreviewDoc(
+      {query: {preview: 'true', version: '3000'}} as any,
+      cmsClient,
+      'Pages',
+      'about',
+      verRes
+    );
+    expect(ver.isPreview).toBe(true);
+    expect(ver.mode).toBe('published');
+    expect(ver.versionId).toBe('3000');
+    expect(ver.doc?.fields.title).toBe('Version 3000');
+    expect(verRes.headers[PREVIEW_MODE_HEADER]).toBe('version:3000');
+    expect(verRes.headers['cache-control']).toBe('private, no-store');
+
+    const invalidVerRes = createRes();
+    const invalidVer = await getPreviewDoc(
+      {query: {preview: 'true', version: 'bad/id'}} as any,
+      cmsClient,
+      'Pages',
+      'about',
+      invalidVerRes
+    );
+    expect(invalidVer).toEqual({doc: null, mode: 'draft', isPreview: true});
+    expect(invalidVerRes.headers['cache-control']).toBe('private, no-store');
+  });
+
+  it('honors custom getMode() when version or previewOnly is used', async () => {
+    await seedDoc(cmsClient, 'Pages/about');
+    await seedDoc(cmsClient, 'Pages/about', {mode: 'draft'});
+    await cmsClient.db
+      .doc(`Projects/${cmsClient.projectId}/Collections/Pages/Drafts/about`)
+      .update({'fields.title': 'Draft Title'});
+    await cmsClient.db
+      .doc(
+        `Projects/${cmsClient.projectId}/Collections/Pages/Drafts/about/Versions/4000`
+      )
+      .set({
+        id: 'Pages/about',
+        collection: 'Pages',
+        slug: 'about',
+        sys: {
+          createdAt: Timestamp.now(),
+          createdBy: 'test',
+          modifiedAt: Timestamp.now(),
+          modifiedBy: 'test',
+        },
+        fields: {title: 'Version 4000'},
+      });
+
+    // A host whose custom `getMode` disables draft rendering refuses `?version=`
+    // and blocks `previewOnly` routes even with `?preview=true&mode=published`.
+    const lockedOptions: CreateRouteOptions = {
+      collection: 'Pages',
+      getMode: () => 'published',
+    };
+    const blockedDraftVer = await renderRoute(rootConfig, lockedOptions, {
+      slug: 'about',
+      query: {preview: 'true', version: 'draft'},
+    });
+    expect(blockedDraftVer.notFound).toBe(true);
+
+    const blockedStoredVer = await renderRoute(rootConfig, lockedOptions, {
+      slug: 'about',
+      query: {preview: 'true', version: '4000'},
+    });
+    expect(blockedStoredVer.notFound).toBe(true);
+
+    const blockedPreviewOnly = await renderRoute(
+      rootConfig,
+      {...lockedOptions, previewOnly: true},
+      {slug: 'about', query: {preview: 'true', mode: 'published'}}
+    );
+    expect(blockedPreviewOnly.notFound).toBe(true);
+
+    // A custom `getMode` that delegates to `getMode(req)` allows both
+    // `?version=<id>` and `previewOnly` with `?preview=true&mode=published`.
+    const delegatingOptions: CreateRouteOptions = {
+      collection: 'Pages',
+      previewOnly: true,
+      getMode: (req) => getMode(req),
+    };
+    const allowedStoredVer = await renderRoute(rootConfig, delegatingOptions, {
+      slug: 'about',
+      query: {preview: 'true', version: '4000'},
+    });
+    expect(allowedStoredVer.rendered).toBe(true);
+    expect(allowedStoredVer.props.doc.fields.title).toBe('Version 4000');
+
+    const allowedPubPreview = await renderRoute(rootConfig, delegatingOptions, {
+      slug: 'about',
+      query: {preview: 'true', mode: 'published'},
+    });
+    expect(allowedPubPreview.rendered).toBe(true);
+    expect(allowedPubPreview.props.doc.fields.title).toBe(
+      'Title for Pages/about'
+    );
   });
 });

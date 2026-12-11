@@ -22,6 +22,7 @@ import {
   cmsSyncDependencyGraph,
 } from '../documents/doc.js';
 import {logAction} from '../logs/actions.js';
+import {enqueuePublishSnapshots} from '../snapshots/snapshot-queue.js';
 import {type PublishChecksAuditMetadata} from './publish-checks.js';
 import {
   ReleaseRollbackRecorder,
@@ -333,13 +334,14 @@ export async function publishRelease(
       rollbackRecorder,
     });
   }
-  await cmsPublishDocs(docIds, {
-    batch,
-    releaseId: id,
-    publishMessage: release.description,
-    checksAudit: options?.checksAudit,
-    rollbackRecorder,
-  });
+  const versionIds =
+    (await cmsPublishDocs(docIds, {
+      batch,
+      releaseId: id,
+      publishMessage: release.description,
+      checksAudit: options?.checksAudit,
+      rollbackRecorder,
+    })) || {};
   // Update the release's publishedAt. This write is intentionally added last
   // so that if any of the previous batches fails to commit, the release is
   // not marked as published and publishing can be retried.
@@ -353,6 +355,12 @@ export async function publishRelease(
     rolledBackBy: deleteField(),
   });
   await batch.commit();
+  const snapshotEntries = Object.entries(versionIds).map(
+    ([docId, versionId]) => ({docId, versionId})
+  );
+  if (snapshotEntries.length > 0) {
+    enqueuePublishSnapshots(snapshotEntries);
+  }
   updateReleaseInCache(id, {
     publishedAt: Timestamp.now(),
     publishedBy: window.firebase.user.email ?? undefined,

@@ -30,6 +30,7 @@ import {
   SECURITY_RULES_STARTUP_TASK_ID,
   getSecurityRulesVersionKey,
 } from '../shared/security-rules.js';
+import {MAX_SNAPSHOT_UPLOAD_BYTES} from '../shared/snapshots.js';
 import {SSEEvent, SSESchemaChangedEvent} from '../shared/sse.js';
 import {type AiExtensions} from './ai-extensions.js';
 import {type AiConfig} from './ai.js';
@@ -480,6 +481,14 @@ export interface ResolvedSite {
    * `https://foo.example.com`. Defaults to `domain` in `root.config.ts`.
    */
   domain?: string;
+  /**
+   * Configuration for persisted visual snapshots stored in a private GCS
+   * bucket.
+   */
+  snapshots?: {
+    /** Dedicated private GCS bucket name (must enforce public access prevention). */
+    bucket: string;
+  };
 }
 
 export type CMSPluginOptions = {
@@ -981,6 +990,12 @@ export type CMSPluginOptions = {
    * ```
    */
   excludeLocalesFromTranslations?: string[];
+
+  /** Configuration for persisted visual snapshots stored in a private GCS bucket. */
+  snapshots?: {
+    /** Dedicated private GCS bucket name (must enforce public access prevention). */
+    bucket: string;
+  };
 };
 
 export type CMSPlugin = Plugin & {
@@ -1081,6 +1096,7 @@ export function cmsPlugin(options: CMSPluginOptions): CMSPlugin {
         ...firebaseConfig,
         storageBucket: site.storageBucket || firebaseConfig.storageBucket,
       },
+      snapshots: site.snapshots ?? options.snapshots,
     };
     return siteStorage.run({site, config}, fn);
   }
@@ -1094,6 +1110,7 @@ export function cmsPlugin(options: CMSPluginOptions): CMSPlugin {
       id: options.id || 'default',
       name: options.name,
       storageBucket: firebaseConfig.storageBucket,
+      snapshots: options.snapshots,
     };
   }
 
@@ -1819,6 +1836,13 @@ export function cmsPlugin(options: CMSPluginOptions): CMSPlugin {
         bodyParser.text({
           limit: MAX_CSV_IMPORT_BYTES,
           type: ['text/plain', 'text/csv'],
+        })
+      );
+      server.use(
+        '/cms/api/snapshots.upload',
+        bodyParser.raw({
+          limit: MAX_SNAPSHOT_UPLOAD_BYTES,
+          type: ['image/webp', 'image/png'],
         })
       );
       server.use(bodyParser.json());
