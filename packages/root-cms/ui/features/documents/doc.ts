@@ -30,6 +30,7 @@ import {logAction} from '../logs/actions.js';
 import {type PublishChecksAuditMetadata} from '../releases/publish-checks.js';
 import type {ReleaseRollbackRecorder} from '../releases/release-rollback.js';
 import {
+  getDocTranslationTags,
   getLocalesForTranslationLanguage,
   getTranslationsCollection,
   isLocaleExcludedFromTranslations,
@@ -1031,8 +1032,7 @@ export async function cmsDocImportTranslations(
 
   // Tags are stored as key-value pairs so that we can call updateDoc() without
   // having to read the actual document.
-  const collectionId = docId.split('/')[0];
-  const tags = [collectionId, docId];
+  const tags = getDocTranslationTags(docId);
   if (options?.tags) {
     tags.push(...options.tags);
   }

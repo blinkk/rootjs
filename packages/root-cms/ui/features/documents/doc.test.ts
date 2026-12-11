@@ -65,11 +65,16 @@ vi.mock('./doc-cache.js', () => ({
   removeDocsFromCache: mocks.removeDocsFromCache,
 }));
 
-vi.mock('../translations/l10n.js', () => ({
-  getTranslationsCollection: vi.fn(),
-  normalizeString: (str: string) => str.trim(),
-  sourceHash: vi.fn(),
-}));
+vi.mock('../translations/l10n.js', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../translations/l10n.js')>();
+  return {
+    ...actual,
+    getTranslationsCollection: vi.fn(),
+    normalizeString: (str: string) => str.trim(),
+    sourceHash: vi.fn(),
+  };
+});
 
 const mockDb = {type: 'mock-db'};
 

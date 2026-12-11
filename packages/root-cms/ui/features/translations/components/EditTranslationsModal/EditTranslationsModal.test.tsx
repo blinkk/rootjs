@@ -7,28 +7,35 @@ import {
 } from './EditTranslationsModal.js';
 
 const mockCloseModal = vi.fn();
+const mockBatchSaveTranslations = vi.fn();
 const mockLoadTranslations = vi.fn();
 const mockLoadTranslationsByHashes = vi.fn();
 const mockCmsDocImportTranslations = vi.fn();
 const mockPortModalOpen = vi.fn();
 
-vi.mock('../../l10n.js', () => ({
-  loadTranslations: (...args: any[]) => mockLoadTranslations(...args),
-  loadTranslationsByHashes: (...args: any[]) =>
-    mockLoadTranslationsByHashes(...args),
-  sourceHash: async (source: string) => `hash:${source}`,
-  isLocaleExcludedFromTranslations: () => false,
-  toLocaleTranslations: (row: Record<string, string>) => {
-    const translations = {...row};
-    delete translations.source;
-    return translations;
-  },
-  toTranslationLanguages: (locales: string[]) => locales,
-  getTranslationForLanguage: (
-    translations: Record<string, string>,
-    lang: string
-  ) => translations?.[lang] || '',
-}));
+vi.mock('../../l10n.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../l10n.js')>();
+  return {
+    ...actual,
+    batchSaveTranslations: (...args: any[]) =>
+      mockBatchSaveTranslations(...args),
+    loadTranslations: (...args: any[]) => mockLoadTranslations(...args),
+    loadTranslationsByHashes: (...args: any[]) =>
+      mockLoadTranslationsByHashes(...args),
+    sourceHash: async (source: string) => `hash:${source}`,
+    isLocaleExcludedFromTranslations: () => false,
+    toLocaleTranslations: (row: Record<string, string>) => {
+      const translations = {...row};
+      delete translations.source;
+      return translations;
+    },
+    toTranslationLanguages: (locales: string[]) => locales,
+    getTranslationForLanguage: (
+      translations: Record<string, string>,
+      lang: string
+    ) => translations?.[lang] || '',
+  };
+});
 
 vi.mock('../../../documents/doc.js', () => ({
   cmsDocImportTranslations: (...args: any[]) =>
@@ -57,6 +64,7 @@ describe('EditTranslationsModal', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockBatchSaveTranslations.mockResolvedValue(undefined);
     mockLoadTranslations.mockResolvedValue({});
     mockLoadTranslationsByHashes.mockResolvedValue({});
     mockCmsDocImportTranslations.mockResolvedValue({});
@@ -128,6 +136,30 @@ describe('EditTranslationsModal', () => {
       ])
     );
     expect(mockLoadTranslations).toHaveBeenCalledWith({tags: ['Pages/test']});
+  });
+
+  it('should tag ported translations with both the collection and doc id', async () => {
+    mockDraft.controller.getValue.mockReturnValue({});
+
+    render(<EditTranslationsModal {...defaultProps} />);
+
+    await vi.waitFor(() => screen.getByText('Hello World'));
+    fireEvent.click(
+      screen.getAllByLabelText('Port translations from another string')[0]
+    );
+
+    const {onSave} = mockPortModalOpen.mock.calls[0][0];
+    await onSave({es: 'Hola Mundo', fr: 'Bonjour le monde'});
+
+    expect(mockBatchSaveTranslations).toHaveBeenCalledWith(
+      [
+        {
+          source: 'Hello World',
+          locales: {es: 'Hola Mundo', fr: 'Bonjour le monde'},
+        },
+      ],
+      {tags: ['Pages', 'Pages/test']}
+    );
   });
 
   it('should hide translation table when "Do not translate" is checked', async () => {

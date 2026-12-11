@@ -40,6 +40,7 @@ import {DraftDocContext} from '../../../documents/useDraftDoc.js';
 import {
   Translation,
   batchSaveTranslations,
+  getDocTranslationTags,
   getTranslationByHash,
   getTranslationForLanguage,
   isLocaleExcludedFromTranslations,
@@ -250,7 +251,7 @@ export function EditTranslationsModal(
       },
       onSave: async (translations) => {
         await batchSaveTranslations([{source, locales: translations}], {
-          tags: [props.docId],
+          tags: getDocTranslationTags(props.docId),
         });
         // The ported translations are already saved, so they're merged in
         // without being marked as changed.
