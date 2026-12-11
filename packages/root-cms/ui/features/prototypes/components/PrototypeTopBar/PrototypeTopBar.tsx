@@ -10,6 +10,7 @@ import {
   IconMessageCircle,
   IconPencil,
   IconPhoto,
+  IconPhotoUp,
   IconPlus,
   IconRobot,
   IconTrash,
@@ -27,6 +28,7 @@ import {TextInput} from '../../../../primitives/TextInput/TextInput.js';
 import {showNotification} from '../../../../primitives/Toast/toastStore.js';
 import {cn} from '../../../../utils/classes.js';
 import {errorMessage} from '../../../../utils/notifications.js';
+import {PrototypeThumbnailDialog} from '../PrototypeThumbnailDialog/PrototypeThumbnailDialog.js';
 
 /** Active right-hand floating panel on the prototype board. */
 export type PrototypeSidePanel = 'comments' | 'ai' | null;
@@ -65,6 +67,8 @@ export interface PrototypeTopBarProps {
   onRenamePage: (pageId: string, name: string) => Promise<void>;
   /** Renames the board title. */
   onRenameBoard: (title: string) => Promise<void>;
+  /** Updates or clears the board's custom list thumbnail image URL. */
+  onUpdateThumbnail?: (thumbnail: string | null) => Promise<void>;
   /** Duplicates the board and navigates to the new board. */
   onDuplicateBoard: () => Promise<void>;
   /** Exports the selected frame (or active page frames) as PNG. */
@@ -96,6 +100,7 @@ export function PrototypeTopBar(props: PrototypeTopBarProps) {
     onAddPage,
     onRenamePage,
     onRenameBoard,
+    onUpdateThumbnail,
     onDuplicateBoard,
     onExport,
     onToggleArchive,
@@ -107,6 +112,7 @@ export function PrototypeTopBar(props: PrototypeTopBarProps) {
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameValue, setRenameValue] = useState(board.title);
   const [renaming, setRenaming] = useState(false);
+  const [thumbnailOpen, setThumbnailOpen] = useState(false);
 
   const [addPageOpen, setAddPageOpen] = useState(false);
   const [newPageName, setNewPageName] = useState('');
@@ -285,6 +291,14 @@ export function PrototypeTopBar(props: PrototypeTopBarProps) {
                 }}
               >
                 Rename…
+              </MenuItem>
+            )}
+            {canEdit && onUpdateThumbnail && (
+              <MenuItem
+                icon={<IconPhotoUp />}
+                onClick={() => setThumbnailOpen(true)}
+              >
+                {board.thumbnail ? 'Change thumbnail…' : 'Set thumbnail…'}
               </MenuItem>
             )}
             {canEdit && (
@@ -468,6 +482,17 @@ export function PrototypeTopBar(props: PrototypeTopBarProps) {
           )}
         </div>
       </header>
+
+      {/* Custom thumbnail modal. */}
+      {onUpdateThumbnail && (
+        <PrototypeThumbnailDialog
+          open={thumbnailOpen}
+          boardTitle={board.title}
+          thumbnail={board.thumbnail}
+          onClose={() => setThumbnailOpen(false)}
+          onSave={onUpdateThumbnail}
+        />
+      )}
 
       {/* Rename board modal. */}
       <Dialog

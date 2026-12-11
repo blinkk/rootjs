@@ -16,8 +16,10 @@ import type {
   Firestore,
 } from 'firebase-admin/firestore';
 import {dim, green} from 'kleur/colors';
+import {AssetLibrary} from '../core/assets.js';
 import {getCmsPlugin, RootCMSClient} from '../core/client.js';
 import {loadPrototypeProjectContext} from '../core/prototype-context.js';
+import {getFileExt, PREVIEW_IMAGE_EXTS} from '../shared/assets.js';
 import {
   sanitizePrototypeCss,
   sanitizePrototypeHtml,
@@ -38,6 +40,7 @@ import {
   type PrototypeComponentSpec,
   type PrototypeFrame,
   type PrototypeTheme,
+  sanitizePrototypeThumbnailUrl,
 } from '../shared/prototypes.js';
 import {getCliUser} from './cli-user.js';
 
@@ -72,6 +75,8 @@ export interface PrototypesCreateOptions extends PrototypeCliBaseOptions {
   title?: string;
   /** Optional board description shown on `/cms/prototypes`. */
   description?: string;
+  /** Optional custom thumbnail image URL or local image file path (uploaded to GCS). */
+  thumbnail?: string;
   /** Initial page display name (default: `"Page 1"`). */
   page?: string;
   /** Allow updating metadata if `boardId` already exists. */
@@ -84,6 +89,10 @@ export interface PrototypesUpdateOptions extends PrototypeCliBaseOptions {
   title?: string;
   /** Updated board description. */
   description?: string;
+  /** Updated custom thumbnail image URL or local image file path (uploaded to GCS). Pass `""` to clear. */
+  thumbnail?: string;
+  /** Removes the custom thumbnail and reverts to the default wireframe preview. */
+  clearThumbnail?: boolean;
   /** Updated board status (`active` or `archived`). */
   status?: string;
   /** JSON string or path to `.json` file containing `PrototypeTheme` fields. */
@@ -569,6 +578,48 @@ function sanitizeThemeInput(raw: unknown): PrototypeTheme {
   return theme;
 }
 
+/**
+ * Resolves a `--thumbnail <urlOrFile>` CLI option into a validated thumbnail
+ * URL. HTTPS URLs (and localhost HTTP URLs) are validated directly; local
+ * image files are uploaded to the project's GCS bucket.
+ */
+async function resolveCliThumbnail(
+  raw: string,
+  cmsClient: RootCMSClient,
+  userEmail: string
+): Promise<string> {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) {
+    return '';
+  }
+  if (/^[a-z][a-z0-9+.-]+:/i.test(trimmed)) {
+    const valid = sanitizePrototypeThumbnailUrl(trimmed);
+    if (!valid) {
+      throw new Error(
+        `invalid --thumbnail URL "${raw}" (expected an https:// image URL)`
+      );
+    }
+    return valid;
+  }
+  const resolvedPath = path.resolve(trimmed);
+  if (!fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isFile()) {
+    throw new Error(`thumbnail file not found: ${resolvedPath}`);
+  }
+  const ext = getFileExt(resolvedPath);
+  if (!PREVIEW_IMAGE_EXTS.includes(ext)) {
+    throw new Error(
+      `unsupported thumbnail image format ".${ext || 'unknown'}" (expected one of: ${PREVIEW_IMAGE_EXTS.join(', ')})`
+    );
+  }
+  const bytes = fs.readFileSync(resolvedPath);
+  const uploaded = await new AssetLibrary(cmsClient).uploadFile(
+    bytes,
+    path.basename(resolvedPath),
+    {uploadedBy: userEmail}
+  );
+  return uploaded.src;
+}
+
 /** Deletes all documents in a collection in chunked batches. */
 async function deleteCollectionDocs(
   db: Firestore,
@@ -772,7 +823,7 @@ export async function prototypesCreate(
   boardIdArg?: string,
   options: PrototypesCreateOptions = {}
 ): Promise<PrototypeBoard> {
-  const {rootConfig, cmsConfig, refs, userEmail} =
+  const {rootConfig, cmsConfig, cmsClient, refs, userEmail} =
     await resolveCliContext(options);
 
   const explicitId = boardIdArg ? assertValidDocId(boardIdArg, 'boardId') : '';
@@ -811,6 +862,11 @@ export async function prototypesCreate(
     ? existing.pages
     : [{id: 'page-1', name: pageName.slice(0, 80)}];
 
+  const resolvedThumbnail =
+    options.thumbnail !== undefined
+      ? await resolveCliThumbnail(options.thumbnail, cmsClient, userEmail)
+      : existing?.thumbnail;
+
   const board: PrototypeBoard = {
     id: boardId,
     title,
@@ -819,6 +875,7 @@ export async function prototypesCreate(
       : existing?.description
         ? {description: existing.description}
         : {}),
+    ...(resolvedThumbnail ? {thumbnail: resolvedThumbnail} : {}),
     status: existing?.status || 'active',
     pages,
     theme:
@@ -855,7 +912,7 @@ export async function prototypesUpdate(
   options: PrototypesUpdateOptions = {}
 ): Promise<PrototypeBoard> {
   const boardId = assertValidDocId(boardIdArg, 'boardId');
-  const {refs, userEmail} = await resolveCliContext(options);
+  const {cmsClient, refs, userEmail} = await resolveCliContext(options);
   const docRef = refs.boardDoc(boardId);
   const snap = await docRef.get();
   if (!snap.exists) {
@@ -881,6 +938,21 @@ export async function prototypesUpdate(
       updated.description = nextDesc.slice(0, 1000);
     } else {
       delete updated.description;
+    }
+  }
+
+  if (options.clearThumbnail) {
+    delete updated.thumbnail;
+  } else if (options.thumbnail !== undefined) {
+    const nextThumbnail = await resolveCliThumbnail(
+      options.thumbnail,
+      cmsClient,
+      userEmail
+    );
+    if (nextThumbnail) {
+      updated.thumbnail = nextThumbnail;
+    } else {
+      delete updated.thumbnail;
     }
   }
 

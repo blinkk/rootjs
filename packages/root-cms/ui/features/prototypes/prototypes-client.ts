@@ -74,17 +74,19 @@ export async function apiGetPrototypeBoard(
 export async function apiCreatePrototypeBoard(input: {
   title: string;
   description?: string;
+  thumbnail?: string;
   seedDocId?: string;
   initialPrompt?: string;
 }): Promise<PrototypeBoardBundle> {
   return postJson<PrototypeBoardBundle>('/cms/api/prototypes.create', input);
 }
 
-/** Updates board metadata (title, description, status, pages, theme, aiChatId). */
+/** Updates board metadata (title, description, thumbnail, status, pages, theme, aiChatId). */
 export async function apiUpdatePrototypeBoard(input: {
   boardId: string;
   title?: string;
   description?: string;
+  thumbnail?: string | null;
   status?: PrototypeBoardStatus;
   pages?: PrototypeBoardPage[];
   theme?: PrototypeTheme;

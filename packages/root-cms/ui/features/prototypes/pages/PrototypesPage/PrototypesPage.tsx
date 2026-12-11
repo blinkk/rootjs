@@ -7,6 +7,7 @@ import {
   IconLayoutDashboard,
   IconMessageCircle,
   IconPencil,
+  IconPhotoUp,
   IconPlus,
   IconSearch,
   IconShare,
@@ -51,6 +52,7 @@ import {useCurrentUserPermissions} from '../../../users/useCurrentUserPermission
 import {UserAvatar} from '../../../users/UserAvatar/UserAvatar.js';
 import {useUserProfiles} from '../../../users/useUserProfile.js';
 import {NewPrototypeModal} from '../../components/NewPrototypeModal/NewPrototypeModal.js';
+import {PrototypeThumbnailDialog} from '../../components/PrototypeThumbnailDialog/PrototypeThumbnailDialog.js';
 import {
   apiDeletePrototypeBoard,
   apiDuplicatePrototypeBoard,
@@ -96,6 +98,8 @@ export function PrototypesPage() {
   const [sortBy, setSortBy] = useState<PrototypeSortOption>('updated');
   const [newModalOpen, setNewModalOpen] = useState(false);
   const [renameTarget, setRenameTarget] =
+    useState<PrototypeBoardSummary | null>(null);
+  const [thumbnailTarget, setThumbnailTarget] =
     useState<PrototypeBoardSummary | null>(null);
   const [busyBoardId, setBusyBoardId] = useState<string | null>(null);
 
@@ -454,6 +458,7 @@ export function PrototypesPage() {
                   canEdit={canEdit}
                   busy={busyBoardId === board.id}
                   onRename={() => setRenameTarget(board)}
+                  onEditThumbnail={() => setThumbnailTarget(board)}
                   onDuplicate={() => handleDuplicate(board)}
                   onShare={() => handleShare(board)}
                   onToggleArchive={() => handleToggleArchive(board)}
@@ -497,6 +502,34 @@ export function PrototypesPage() {
             );
           }}
         />
+
+        <PrototypeThumbnailDialog
+          open={Boolean(thumbnailTarget)}
+          boardTitle={thumbnailTarget?.title || 'Untitled prototype'}
+          thumbnail={thumbnailTarget?.thumbnail}
+          onClose={() => setThumbnailTarget(null)}
+          onSave={async (nextThumbnail) => {
+            if (!thumbnailTarget) {
+              return;
+            }
+            const updated = await apiUpdatePrototypeBoard({
+              boardId: thumbnailTarget.id,
+              thumbnail: nextThumbnail,
+            });
+            setBoards((prev) =>
+              prev.map((item) =>
+                item.id === updated.id
+                  ? {
+                      ...item,
+                      thumbnail: updated.thumbnail,
+                      updatedAt: updated.updatedAt,
+                      updatedBy: updated.updatedBy,
+                    }
+                  : item
+              )
+            );
+          }}
+        />
       </div>
     </Layout>
   );
@@ -519,6 +552,8 @@ interface PrototypeBoardCardProps {
   busy: boolean;
   /** Opens the rename dialog for this board. */
   onRename: () => void;
+  /** Opens the custom thumbnail dialog for this board. */
+  onEditThumbnail: () => void;
   /** Duplicates this board. */
   onDuplicate: () => void;
   /** Copies a shareable URL for this board. */
@@ -540,6 +575,13 @@ function PrototypeBoardCard(props: PrototypeBoardCardProps) {
   const openComments = board.openCommentCount ?? 0;
   const authorEmail = board.updatedBy || board.createdBy || '';
   const displayTitle = board.title || 'Untitled prototype';
+  const [thumbnailError, setThumbnailError] = useState(false);
+
+  useEffect(() => {
+    setThumbnailError(false);
+  }, [board.thumbnail]);
+
+  const showCustomThumbnail = Boolean(board.thumbnail && !thumbnailError);
 
   return (
     <Surface
@@ -553,11 +595,24 @@ function PrototypeBoardCard(props: PrototypeBoardCardProps) {
         href={href}
         tabIndex={-1}
         aria-hidden="true"
-        className="PrototypesPage__thumbnail relative block h-36 overflow-hidden border-0 border-b border-solid border-border bg-surface-subtle no-underline"
+        className={cn(
+          'PrototypesPage__thumbnail relative block h-36 overflow-hidden border-0 border-b border-solid border-border no-underline',
+          showCustomThumbnail ? 'bg-media' : 'bg-surface-subtle'
+        )}
       >
-        <PrototypeThumbnailPreview previewFrames={board.previewFrames} />
+        {showCustomThumbnail ? (
+          <img
+            src={board.thumbnail}
+            alt=""
+            loading="lazy"
+            className="PrototypesPage__thumbnailImage block size-full object-cover"
+            onError={() => setThumbnailError(true)}
+          />
+        ) : (
+          <PrototypeThumbnailPreview previewFrames={board.previewFrames} />
+        )}
         {(isArchived || openComments > 0) && (
-          <div className="PrototypesPage__thumbnailBadges pointer-events-none absolute right-2.5 top-2.5 flex items-center gap-1.5">
+          <div className="PrototypesPage__thumbnailBadges pointer-events-none absolute right-2.5 top-2.5 z-1 flex items-center gap-1.5">
             {isArchived && (
               <Badge
                 tone="neutral"
@@ -614,6 +669,13 @@ function PrototypeBoardCard(props: PrototypeBoardCardProps) {
               onClick={props.onRename}
             >
               Rename…
+            </MenuItem>
+            <MenuItem
+              icon={<IconPhotoUp />}
+              disabled={!canEdit}
+              onClick={props.onEditThumbnail}
+            >
+              {board.thumbnail ? 'Change thumbnail…' : 'Set thumbnail…'}
             </MenuItem>
             <MenuItem
               icon={<IconCopy />}

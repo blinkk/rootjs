@@ -395,6 +395,10 @@ class CliRunner {
       )
       .option('--title <title>', 'board display title')
       .option('--description <text>', 'optional summary shown on the list page')
+      .option(
+        '--thumbnail <urlOrFile>',
+        'custom thumbnail image URL or local image file path (uploaded to GCS)'
+      )
       .option('--page <name>', 'initial page name (default: "Page 1")')
       .option('--upsert', 'update metadata if boardId already exists')
       .option('--modified-by <email>', 'email attributed as the author')
@@ -403,15 +407,25 @@ class CliRunner {
     program
       .command('prototypes.update <boardId>')
       .description(
-        'updates a UX prototype board title, status, pages, or theme tokens\n\n' +
+        'updates a UX prototype board title, description, thumbnail, status, pages, or theme tokens\n\n' +
           'Usage examples:\n' +
           '  $ root-cms prototypes.update pricing-refresh --title "Pricing v2"\n' +
+          '  $ root-cms prototypes.update pricing-refresh --thumbnail ./cover.png\n' +
+          '  $ root-cms prototypes.update pricing-refresh --clear-thumbnail\n' +
           '  $ root-cms prototypes.update pricing-refresh --add-page "Mobile"\n' +
           '  $ root-cms prototypes.update pricing-refresh --rename-page "page-1:Desktop"\n' +
           '  $ root-cms prototypes.update pricing-refresh --theme ./theme.json'
       )
       .option('--title <title>', 'updated board title')
       .option('--description <text>', 'updated board description')
+      .option(
+        '--thumbnail <urlOrFile>',
+        'custom thumbnail image URL or local image file path (uploaded to GCS); pass "" to clear'
+      )
+      .option(
+        '--clear-thumbnail',
+        'remove the custom thumbnail and revert to the default preview'
+      )
       .option('--status <status>', 'board status: "active" or "archived"')
       .option(
         '--theme <jsonOrFile>',

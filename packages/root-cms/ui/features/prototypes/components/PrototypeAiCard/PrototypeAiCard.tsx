@@ -24,6 +24,7 @@ import {
 import type {
   PrototypeAnnotation,
   PrototypeBlock,
+  PrototypeBoard,
   PrototypeBoardBundle,
   PrototypeComponentSpec,
   PrototypeFrame,
@@ -61,6 +62,7 @@ import {
   apiSavePrototypeAnnotation,
   apiSavePrototypeComponent,
   apiSavePrototypeFrame,
+  apiUpdatePrototypeBoard,
   type PrototypePromptAttachment,
 } from '../../prototypes-client.js';
 
@@ -86,6 +88,8 @@ export interface PrototypeAiCardProps {
   onQueuedPromptHandled?: () => void;
   /** Invoked to clear a single context selection chip (`frame` or `block`). */
   onClearContext?: (kind: 'frame' | 'block') => void;
+  /** Invoked when AI updates board metadata (such as custom thumbnail). */
+  onBoardMutated?: (board: PrototypeBoard) => void;
   /** Invoked when AI creates/updates a frame so optimistic UI & selection stay in sync. */
   onFrameMutated?: (frame: PrototypeFrame) => void;
   /** Invoked when AI adds a note or section label to the canvas. */
@@ -746,6 +750,15 @@ function PrototypeAiChatSession({
                 });
                 currentProps.onAnnotationMutated?.(saved);
                 return saved;
+              },
+              updateBoard: async (patch) => {
+                const currentProps = propsRef.current;
+                const updated = await apiUpdatePrototypeBoard({
+                  boardId: currentProps.bundle.board.id,
+                  ...patch,
+                });
+                currentProps.onBoardMutated?.(updated);
+                return updated;
               },
               saveComponent: async (spec) => {
                 const currentProps = propsRef.current;

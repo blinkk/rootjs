@@ -24,6 +24,7 @@ import {
   type PrototypeComponentSpec,
   type PrototypeFrame,
   type PrototypeProjectContext,
+  sanitizePrototypeThumbnailUrl,
 } from '../prototypes.js';
 import type {SerializedAiSkill} from './extensions.js';
 
@@ -191,6 +192,11 @@ export interface PrototypeToolBackend {
   saveAnnotation?: (
     annotation: Partial<PrototypeAnnotation> & {id: string}
   ) => Promise<PrototypeAnnotation>;
+  /**
+   * Updates board-level metadata (e.g. custom thumbnail) and returns the saved
+   * board. Required for `board_set_thumbnail`.
+   */
+  updateBoard?: (patch: {thumbnail?: string | null}) => Promise<PrototypeBoard>;
   /** Optional id generator for newly created frames or blocks. */
   generateId?: (prefix: string) => string;
 }
@@ -755,9 +761,18 @@ export function createPrototypeAiTools(backend: PrototypeToolBackend): ToolSet {
   const pendingAnnotations = new Map<string, PrototypeAnnotation>();
   const committedAnnotations = new Map<string, PrototypeAnnotation>();
   const pendingLabelSaves = new Map<string, Promise<unknown>>();
+  let committedBoard: PrototypeBoard | null = null;
 
   function getEffectiveState(): PrototypeToolBoardState {
     const raw = backend.getState();
+    let board = raw.board;
+    if (committedBoard) {
+      if ((raw.board.updatedAt || 0) >= (committedBoard.updatedAt || 0)) {
+        committedBoard = null;
+      } else {
+        board = committedBoard;
+      }
+    }
     const framesById = new Map<string, PrototypeFrame>();
     for (const frame of raw.frames) {
       framesById.set(frame.id, frame);
@@ -810,6 +825,7 @@ export function createPrototypeAiTools(backend: PrototypeToolBackend): ToolSet {
 
     return {
       ...raw,
+      board,
       frames: Array.from(framesById.values()),
       components,
       annotations: Array.from(annotationsById.values()),
@@ -962,6 +978,7 @@ export function createPrototypeAiTools(backend: PrototypeToolBackend): ToolSet {
           boardId: state.board.id,
           title: state.board.title,
           description: state.board.description || '',
+          thumbnail: state.board.thumbnail || '',
           activePageId: state.activePageId,
           selectedFrameId: state.selectedFrameId,
           selectedBlockKey: state.selectedBlockKey,
@@ -1730,6 +1747,44 @@ export function createPrototypeAiTools(backend: PrototypeToolBackend): ToolSet {
         };
       },
     }),
+
+    board_set_thumbnail: tool({
+      description:
+        'Set or clear the custom thumbnail image URL displayed for this ' +
+        'prototype board on the `/cms/prototypes` list page. Pass an HTTPS ' +
+        'image URL (such as an uploaded attachment or CMS asset URL), or pass ' +
+        'an empty string to remove the custom thumbnail and revert to the ' +
+        'default wireframe preview.',
+      inputSchema: z.object({
+        thumbnail: z
+          .string()
+          .describe(
+            'HTTPS image URL for the custom thumbnail, or an empty string to clear it.'
+          ),
+      }),
+      execute: async ({thumbnail}) => {
+        if (!backend.updateBoard) {
+          return {
+            updated: false,
+            error: 'Updating the board thumbnail is not available.',
+          };
+        }
+        const sanitized = sanitizePrototypeThumbnailUrl(thumbnail);
+        if (sanitized === null) {
+          return {
+            updated: false,
+            error:
+              'Invalid thumbnail URL. Provide an https:// image URL or an empty string to clear it.',
+          };
+        }
+        const saved = await backend.updateBoard({thumbnail: sanitized});
+        committedBoard = saved;
+        return {
+          updated: true,
+          thumbnail: saved.thumbnail || '',
+        };
+      },
+    }),
   };
 }
 
@@ -1744,6 +1799,10 @@ export function prettyPrototypeToolLabel(
   switch (toolName) {
     case 'board_overview':
       return 'Reading board overview…';
+    case 'board_set_thumbnail':
+      return input?.thumbnail
+        ? 'Updating board thumbnail…'
+        : 'Clearing board thumbnail…';
     case 'components_list':
       return 'Listing available components…';
     case 'component_inspect': {

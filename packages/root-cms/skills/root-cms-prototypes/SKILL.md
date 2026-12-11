@@ -44,7 +44,21 @@ npx root-cms prototypes.list --json
 npx root-cms prototypes.create pricing-refresh \
   --title "Pricing page refresh" \
   --description "Three-tier comparison explorations for Q4" \
+  --thumbnail ./cover.png \
   --upsert
+```
+
+To set, replace, or remove a board's custom thumbnail shown on the `/cms/prototypes` list page (pass a local image file to upload it to GCS automatically, or an `https://` image URL):
+
+```bash
+# Upload a local PNG/JPG/WebP/SVG as the board's list thumbnail
+npx root-cms prototypes.update pricing-refresh --thumbnail ./cover.png
+
+# Or point directly to an existing HTTPS image URL (e.g. a CMS asset)
+npx root-cms prototypes.update pricing-refresh --thumbnail "https://storage.googleapis.com/..."
+
+# Revert to the default auto-generated wireframe preview
+npx root-cms prototypes.update pricing-refresh --clear-thumbnail
 ```
 
 To customize Google Fonts or `@theme` CSS variables on the board:
