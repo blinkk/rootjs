@@ -145,9 +145,9 @@ export class JsonTrieStore extends EventListener {
    */
   public setData(newData: Record<string, any>) {
     const oldData = this.data;
+    this.data = newData;
     // Use the deep comparison notifier for total data replacement.
     this.notifyOnUpdate(this.root, oldData, newData);
-    this.data = newData;
     // Notify subscribers on the root that data has changed.
     this.dispatch(JsonTrieStoreEventType.CHANGE, this.data);
   }

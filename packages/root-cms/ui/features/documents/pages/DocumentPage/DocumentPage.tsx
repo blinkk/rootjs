@@ -12,6 +12,10 @@ import {ComponentChildren} from 'preact';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'preact/hooks';
 import {useLocation} from 'preact-iso';
 import {isNavigateToDocMessage} from '../../../../../shared/embed-protocol.js';
+import {
+  repairStoredArrayObjectsDeep,
+  repairStoredFields,
+} from '../../../../../shared/marshal.js';
 import {Layout} from '../../../../app/layout/Layout.js';
 import {lazyComponent} from '../../../../app/lazy-component.js';
 import {ConditionalTooltip} from '../../../../components/ConditionalTooltip/ConditionalTooltip.js';
@@ -27,6 +31,7 @@ import {IconButton} from '../../../../primitives/IconButton/IconButton.js';
 import {useModals} from '../../../../primitives/modals/ModalsProvider.js';
 import {cn} from '../../../../utils/classes.js';
 import {testAiEnabled} from '../../../ai/ai.js';
+import {fetchCollectionSchema} from '../../../collections/collection.js';
 import {CommentsPanel} from '../../../comments/CommentsPanel/CommentsPanel.js';
 import {
   COMMENTS_VISIBLE_EVENT,
@@ -405,15 +410,22 @@ function DocumentPageLayout(props: DocumentPageProps & {canEdit: boolean}) {
     const data = draft.controller?.getData()?.fields || {};
     editJsonModal.open({
       data: data,
-      onSave: (newValue) => {
+      onSave: async (newValue) => {
         if (draft.controller && newValue && typeof newValue === 'object') {
-          draft.controller.updateKey('fields', newValue);
+          let repaired: Record<string, any>;
+          try {
+            const schemaObj = await fetchCollectionSchema(collectionId);
+            repaired = repairStoredFields(newValue, schemaObj).fields;
+          } catch {
+            repaired = repairStoredArrayObjectsDeep(newValue).value;
+          }
+          draft.controller.updateKey('fields', repaired);
           draft.controller.flush();
         }
         editJsonModal.close();
       },
     });
-  }, [draft.controller]);
+  }, [draft.controller, collectionId]);
 
   const toggleSearch = useCallback(() => {
     window.dispatchEvent(new CustomEvent('root:toggle-search'));

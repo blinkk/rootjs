@@ -21,6 +21,11 @@ import {
   startAfter,
   QueryDocumentSnapshot,
 } from 'firebase/firestore';
+import {
+  generateArrayKey,
+  repairStoredArrayObjectsDeep,
+  testValidArrayKey,
+} from '../../../shared/marshal.js';
 import {testValidRichTextData} from '../../../shared/richtext.js';
 import type {VersionSnapshots} from '../../../shared/snapshots.js';
 import {generateKeyAfter} from '../../../shared/sort-key.js';
@@ -958,7 +963,7 @@ export async function cmsCreateDoc(
   if (doc.exists() && !options?.overwrite) {
     throw new Error(`${docId} already exists`);
   }
-  const fields = options?.fields ?? {};
+  const fields = repairStoredArrayObjectsDeep(options?.fields ?? {}).value;
   const data = {
     id: docId,
     collection: collectionId,
@@ -1252,11 +1257,12 @@ export async function cmsListVersions(
 
 export async function cmsRestoreVersion(docId: string, version: Version) {
   const docRef = getDraftDocRef(docId);
+  const fields = repairStoredArrayObjectsDeep(version.fields || {}).value;
   const updates = {
     'sys.modifiedAt': serverTimestamp(),
     'sys.modifiedBy': window.firebase.user.email,
-    'sys.assets': extractAssetIds(version.fields || {}),
-    fields: version.fields || {},
+    'sys.assets': extractAssetIds(fields),
+    fields,
   };
   await updateDoc(docRef, updates);
   logAction('doc.restore_version', {
@@ -1480,9 +1486,23 @@ export function marshalArray(arr: any[]): ArrayObject {
     return arr;
   }
   const arrObject: ArrayObject = {_array: []};
+  const usedKeys = new Set<string>();
   for (const item of arr) {
-    const key = randString(6);
-    arrObject[key] = item;
+    const itemKey = isObject(item) ? item._arrayKey : undefined;
+    let key =
+      testValidArrayKey(itemKey) && !usedKeys.has(itemKey)
+        ? itemKey
+        : generateArrayKey();
+    while (usedKeys.has(key)) {
+      key = generateArrayKey();
+    }
+    usedKeys.add(key);
+    let cleaned = item;
+    if (isObject(item) && '_arrayKey' in item) {
+      cleaned = {...item};
+      delete cleaned._arrayKey;
+    }
+    arrObject[key] = cleaned;
     arrObject._array.push(key);
   }
   return arrObject;
@@ -1541,17 +1561,6 @@ export async function cmsGetDocDiffSummary(
 
 function isObject(data: any): boolean {
   return typeof data === 'object' && !Array.isArray(data) && data !== null;
-}
-
-function randString(len: number): string {
-  const result = [];
-  const chars =
-    'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  for (let i = 0; i < len; i++) {
-    const rand = Math.floor(Math.random() * chars.length);
-    result.push(chars.charAt(rand));
-  }
-  return result.join('');
 }
 
 /**

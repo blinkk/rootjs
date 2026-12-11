@@ -77,9 +77,9 @@ beforeEach(async () => {
       day: '2026-01-01',
       tags: ['a'],
       modules: {
-        _array: ['abc', 'xyz'],
-        abc: {_type: 'Hero', title: 'First'},
-        xyz: {_type: 'Hero', title: 'Second'},
+        _array: ['abc123', 'xyz789'],
+        abc123: {_type: 'Hero', title: 'First'},
+        xyz789: {_type: 'Hero', title: 'Second'},
       },
     },
   };
@@ -105,7 +105,7 @@ describe('doc_updateField', () => {
     });
     expect(result.success).toBe(true);
     expect(mocks.updateDoc.mock.calls[0][1]).toMatchObject({
-      'fields.modules.xyz.title': 'Updated',
+      'fields.modules.xyz789.title': 'Updated',
     });
   });
 
@@ -179,7 +179,7 @@ describe('doc_edit', () => {
     expect(fields.launch).toBeInstanceOf(Timestamp);
     expect(fields.day).toBe('2026-01-01');
     expect(fields.tags).toEqual(['a']);
-    expect(fields.modules._array).toEqual(['abc', 'xyz']);
+    expect(fields.modules._array).toEqual(['abc123', 'xyz789']);
   });
 
   it('shows no phantom changes in the approval preview', async () => {
@@ -198,14 +198,14 @@ describe('doc_edit', () => {
         {
           op: 'insert_item',
           path: 'modules',
-          value: {_type: 'Hero', title: 'Copy', _arrayKey: 'abc'},
+          value: {_type: 'Hero', title: 'Copy', _arrayKey: 'abc123'},
         },
       ],
     });
     const {modules} = mocks.updateDoc.mock.calls[0][1].fields;
     expect(new Set(modules._array).size).toBe(3);
     expect(modules[modules._array[2]].title).toBe('Copy');
-    expect(modules.abc.title).toBe('First');
+    expect(modules.abc123.title).toBe('First');
   });
 });
 

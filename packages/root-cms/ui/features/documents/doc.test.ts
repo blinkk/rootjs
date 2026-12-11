@@ -168,8 +168,8 @@ describe('cmsCopyDoc', () => {
       hero: {image},
       // Marshaled arrays are stored as keyed objects.
       modules: {
-        _array: ['k1'],
-        k1: {_type: 'Card', image: {...image, assetId: 'asset2'}},
+        _array: ['abc123'],
+        abc123: {_type: 'Card', image: {...image, assetId: 'asset2'}},
       },
     };
     mocks.getDoc

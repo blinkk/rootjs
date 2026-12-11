@@ -293,6 +293,28 @@ export class DraftDocController extends EventListener {
   }
 
   /**
+   * Auto-repairs a malformed key (e.g. a plain array or invalid `_array` map)
+   * without adding an entry to the undo history. Always updates the local
+   * store so read-only viewers still see the repaired content, and queues a
+   * Firestore write when the user has edit access.
+   */
+  repairKey(key: string, value: any) {
+    this.store.set(key, value);
+    if (this.readOnly) {
+      return;
+    }
+    if (value === undefined) {
+      this.setPendingUpdate(key, deleteField());
+    } else {
+      this.setPendingUpdate(key, value);
+    }
+    this.setSaveState(SaveState.UPDATES_PENDING);
+    if (this.autoSave) {
+      this.queueChanges();
+    }
+  }
+
+  /**
    * Updates a group of keys. The keys can be a nested, e.g. "meta.title".
    */
   async updateKeys(updates: Record<string, any>) {
