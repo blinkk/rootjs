@@ -1,3 +1,4 @@
+import {Surface} from '../../../../components/Surface/Surface.js';
 import type {ContextModalProps} from '../../../../primitives/modals/ModalsProvider.js';
 import {DocDiffViewer} from '../DocDiffViewer/DocDiffViewer.js';
 import {COMPARE_DRAFT_MODAL_ID} from './useCompareDraftModal.js';
@@ -14,13 +15,14 @@ export function CompareDraftModal(
   const docId = props.docId;
   return (
     <div className="CompareDraftModal">
-      <DocDiffViewer
-        className="CompareDraftModal__diff mt-1"
-        left={{docId, versionId: 'published'}}
-        right={{docId, versionId: 'draft'}}
-        showExpandButton={true}
-        showAiSummary={false}
-      />
+      <Surface className="CompareDraftModal__surface mt-1">
+        <DocDiffViewer
+          className="CompareDraftModal__diff"
+          left={{docId, versionId: 'published'}}
+          right={{docId, versionId: 'draft'}}
+          showExpandButton={true}
+        />
+      </Surface>
     </div>
   );
 }

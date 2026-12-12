@@ -6,6 +6,7 @@ import {
   IconCircleCheck,
   IconCircleDashed,
   IconCircleX,
+  IconExternalLink,
   IconGitCompare,
   IconPackage,
   IconPhoto,
@@ -39,12 +40,9 @@ import {
   useAiSummary,
 } from '../../../ai/components/AiSummary/AiSummary.js';
 import {DocPreviewCard} from '../../../collections/components/DocPreviewCard/DocPreviewCard.js';
-import {
-  type DocDiffView,
-  DocDiffViewer,
-} from '../../../documents/components/DocDiffViewer/DocDiffViewer.js';
 import {DocIdBadge} from '../../../documents/components/DocIdBadge/DocIdBadge.js';
 import {getDocFromCacheOrFetch} from '../../../documents/doc-cache.js';
+import {buildCompareUrl} from '../../../documents/doc-diff.js';
 import {cmsPublishDoc, cmsScheduleDoc} from '../../../documents/doc.js';
 import {extractReferenceDocIds} from '../../../documents/references.js';
 import {enqueuePublishSnapshots} from '../../../snapshots/snapshot-queue.js';
@@ -557,7 +555,11 @@ export function PublishDocModal(
         )}
 
         <PublishField label="Changes">
-          <ChangesPanel docId={props.docId} aiAvailable={aiAvailable} />
+          <ChangesPanel
+            docId={props.docId}
+            docIds={isRelease ? releaseDocIds : [props.docId]}
+            aiAvailable={aiAvailable}
+          />
         </PublishField>
 
         {!isRelease && (
@@ -752,18 +754,22 @@ function Row(props: {
 }
 
 /**
- * Shows what changed between the published doc and the draft, as a JSON diff
- * and, if AI is enabled, a Root AI summary. Each opens in a modal on top of the
- * publish modal, and nothing loads until the user asks for it.
+ * Links to the full-page diff and visual diff views in a new tab, and, if AI
+ * is enabled, opens a Root AI summary modal on demand.
  */
-function ChangesPanel(props: {docId: string; aiAvailable: boolean}) {
+function ChangesPanel(props: {
+  docId: string;
+  docIds: string[];
+  aiAvailable: boolean;
+}) {
   const docId = props.docId;
-  const [diffOpen, setDiffOpen] = useState(false);
-  const [diffInitialView, setDiffInitialView] = useState<
-    DocDiffView | undefined
-  >(undefined);
+  const targetDocIds = props.docIds.length > 0 ? props.docIds : [docId];
   const [summaryOpen, setSummaryOpen] = useState(false);
-  const supportsVisual = testCollectionSupportsSnapshots(docId.split('/')[0]);
+  const supportsVisual = targetDocIds.some((id) =>
+    testCollectionSupportsSnapshots(id.split('/')[0])
+  );
+  const diffUrl = buildCompareUrl({docIds: targetDocIds, view: 'changes'});
+  const visualDiffUrl = buildCompareUrl({docIds: targetDocIds, view: 'visual'});
   // Kept here rather than in the summary modal so that closing and reopening
   // the modal shows the same summary instead of running Root AI again.
   const aiSummary = useAiSummary({
@@ -786,14 +792,18 @@ function ChangesPanel(props: {docId: string; aiAvailable: boolean}) {
       <Row
         icon={<IconGitCompare size={16} stroke={1.75} />}
         label="Diff"
-        message="Compare the draft to the published version."
+        message={
+          targetDocIds.length > 1
+            ? 'Compare the drafts to the published versions.'
+            : 'Compare the draft to the published version.'
+        }
         action={
           <Button
             size="xs"
-            onClick={() => {
-              setDiffInitialView('changes');
-              setDiffOpen(true);
-            }}
+            href={diffUrl}
+            target="_blank"
+            rel="noreferrer"
+            iconRight={<IconExternalLink stroke={1.75} />}
           >
             View diff
           </Button>
@@ -807,10 +817,10 @@ function ChangesPanel(props: {docId: string; aiAvailable: boolean}) {
           action={
             <Button
               size="xs"
-              onClick={() => {
-                setDiffInitialView('visual');
-                setDiffOpen(true);
-              }}
+              href={visualDiffUrl}
+              target="_blank"
+              rel="noreferrer"
+              iconRight={<IconExternalLink stroke={1.75} />}
             >
               Visual diff
             </Button>
@@ -829,32 +839,6 @@ function ChangesPanel(props: {docId: string; aiAvailable: boolean}) {
           }
         />
       )}
-
-      <Dialog
-        open={diffOpen}
-        onClose={() => setDiffOpen(false)}
-        title={
-          <ModalTitle icon={<IconGitCompare size={18} stroke={1.75} />}>
-            Changes to {docId}
-          </ModalTitle>
-        }
-        size={
-          supportsVisual
-            ? 'min(calc(100% - 32px), 1080px)'
-            : 'min(calc(100% - 32px), 900px)'
-        }
-      >
-        <DocDiffViewer
-          key={diffInitialView || 'default'}
-          className="PublishDocModal__diff"
-          diffClassName="min-h-0"
-          left={{docId, versionId: 'published'}}
-          right={{docId, versionId: 'draft'}}
-          initialView={diffInitialView}
-          showExpandButton={true}
-          showAiSummary={false}
-        />
-      </Dialog>
 
       <Dialog
         open={summaryOpen}

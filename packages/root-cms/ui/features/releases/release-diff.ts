@@ -9,26 +9,28 @@
  * release changed).
  */
 
-import * as schema from '../../../core/schema.js';
 import {getReleaseRollbackSnapshotKey} from '../../../shared/release-rollback.js';
-import {isObject, stableJsonStringify} from '../../utils/objects.js';
-import {fetchCollectionSchema} from '../collections/collection.js';
+import {isObject} from '../../utils/objects.js';
 import {
-  DocChange,
-  diffDocFields,
+  type DocChange,
   richTextToPlainText,
   testTimestamp,
   toMillis,
 } from '../documents/doc-changes.js';
-import {LocalesDiff, diffDocLocales} from '../documents/doc-diff.js';
 import {
-  CMSDoc,
+  type ComputedDocDiff,
+  type DocDiffStatus,
+  computeDocDiff,
+  loadDocCollectionSchemas,
+} from '../documents/doc-diff.js';
+import {
+  type CMSDoc,
   getDraftDocs,
   getPublishedDocs,
   unmarshalData,
 } from '../documents/doc.js';
 import {listReleaseRollbackSnapshots} from './release-rollback.js';
-import {Release} from './release.js';
+import type {Release} from './release.js';
 
 /**
  * `pending` compares the published docs to the drafts. `released` compares
@@ -36,30 +38,10 @@ import {Release} from './release.js';
  */
 export type ReleaseDiffMode = 'pending' | 'released';
 
-export type ReleaseDocDiffStatus =
-  'added' | 'removed' | 'modified' | 'unchanged' | 'missing';
+export type ReleaseDocDiffStatus = DocDiffStatus;
 
 /** The changes to a single doc in a release. */
-export interface ReleaseDocDiff {
-  docId: string;
-  /**
-   * `added` if the doc didn't exist before, `removed` if it doesn't exist
-   * after, `unchanged` if the versions are identical, and `missing` if the doc
-   * doesn't exist in either version.
-   */
-  status: ReleaseDocDiffStatus;
-  before: CMSDoc | null;
-  after: CMSDoc | null;
-  /** Field changes labeled using the collection schema. */
-  changes: DocChange[];
-  /** Locales added or removed, or `null` if unchanged. */
-  locales: LocalesDiff | null;
-  /**
-   * Whether the fields differ. A doc can have field differences but no
-   * `changes` when only hidden data changed (e.g. editor metadata).
-   */
-  fieldsChanged: boolean;
-}
+export type ReleaseDocDiff = ComputedDocDiff;
 
 /** The changes to every doc in a release. */
 export interface ReleaseDiff {
@@ -96,12 +78,19 @@ export function getReleaseDiffLabels(mode: ReleaseDiffMode): {
 export async function getReleaseDiff(release: Release): Promise<ReleaseDiff> {
   const docIds = release.docIds || [];
   const mode = getReleaseDiffMode(release);
-  const versions = await loadDocVersions(release, mode, docIds);
-  const collections = await loadCollections(docIds);
+  const [versions, collections] = await Promise.all([
+    loadDocVersions(release, mode, docIds),
+    loadDocCollectionSchemas(docIds),
+  ]);
   const docs = docIds.map((docId) => {
     const {before, after} = versions[docId];
     const collectionId = docId.split('/')[0];
-    return diffDoc(docId, before, after, collections[collectionId] || null);
+    return computeDocDiff(
+      docId,
+      before,
+      after,
+      collections[collectionId] || null
+    );
   });
   return {releaseId: release.id, mode, docs};
 }
@@ -145,61 +134,6 @@ async function loadDocVersions(
     };
   }
   return versions;
-}
-
-/**
- * Fetches the schemas used to label the changes. Without a schema, changes
- * are still computed but labeled by their raw field keys.
- */
-async function loadCollections(
-  docIds: string[]
-): Promise<Record<string, schema.Collection>> {
-  const collectionIds = Array.from(
-    new Set(docIds.map((docId) => docId.split('/')[0]))
-  );
-  const collections: Record<string, schema.Collection> = {};
-  await Promise.all(
-    collectionIds.map(async (collectionId) => {
-      try {
-        collections[collectionId] = await fetchCollectionSchema(collectionId);
-      } catch (err) {
-        console.warn(`failed to load schema for ${collectionId}`, err);
-      }
-    })
-  );
-  return collections;
-}
-
-function diffDoc(
-  docId: string,
-  before: CMSDoc | null,
-  after: CMSDoc | null,
-  collection: schema.Collection | null
-): ReleaseDocDiff {
-  const fieldsChanged =
-    stableJsonStringify(cleanFields(before)) !==
-    stableJsonStringify(cleanFields(after));
-  const locales = before && after ? diffDocLocales(before, after) : null;
-  const changes = fieldsChanged
-    ? diffDocFields(collection, before?.fields, after?.fields)
-    : [];
-  let status: ReleaseDocDiffStatus;
-  if (!before && !after) {
-    status = 'missing';
-  } else if (!before) {
-    status = 'added';
-  } else if (!after) {
-    status = 'removed';
-  } else if (fieldsChanged || locales) {
-    status = 'modified';
-  } else {
-    status = 'unchanged';
-  }
-  return {docId, status, before, after, changes, locales, fieldsChanged};
-}
-
-function cleanFields(doc: CMSDoc | null) {
-  return unmarshalData(doc?.fields || {}, {removeArrayKey: true});
 }
 
 /** Max length of a string value sent to the AI model. */

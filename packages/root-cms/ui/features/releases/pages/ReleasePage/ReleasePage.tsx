@@ -6,7 +6,6 @@ import {
   IconListSearch,
   IconPlus,
   IconRobot,
-  IconSparkles,
 } from '@tabler/icons-preact';
 import {ComponentChildren} from 'preact';
 import {ChangeEvent} from 'preact/compat';
@@ -42,7 +41,7 @@ import {withTimeout} from '../../../../utils/with-timeout.js';
 import {testAiEnabled} from '../../../ai/ai.js';
 import type {RootAIChatPrompt} from '../../../ai/components/RootAIChat/RootAIChat.js';
 import {DataSource, getDataSource} from '../../../data-sources/data-source.js';
-import {DocDiffViewer} from '../../../documents/components/DocDiffViewer/DocDiffViewer.js';
+import {DocsDiffViewer} from '../../../documents/components/DocsDiffViewer/DocsDiffViewer.js';
 import {
   DocStatusBadges,
   StatusBadge,
@@ -60,7 +59,6 @@ import {testHasPublishChecks} from '../../publish-checks.js';
 import {
   ReleaseDiff,
   ReleaseDocDiff,
-  ReleaseDocDiffStatus,
   getReleaseDiff,
   getReleaseDiffLabels,
 } from '../../release-diff.js';
@@ -760,14 +758,6 @@ ReleasePage.Actions = (props: {
   );
 };
 
-const DOC_DIFF_STATUS_LABELS: Record<ReleaseDocDiffStatus, string> = {
-  added: 'New',
-  removed: 'Deleted',
-  modified: 'Modified',
-  unchanged: 'No changes',
-  missing: 'Not found',
-};
-
 /**
  * The overview tab: the docs and data sources in the release, plus details
  * about the release.
@@ -879,7 +869,7 @@ ReleasePage.Overview = (props: {
               <div className="ReleasePage__cardButtons flex flex-wrap gap-2">
                 <Button
                   size="xs"
-                  icon={<IconSparkles />}
+                  icon={<IconRobot />}
                   onClick={props.onSummarize}
                 >
                   Summarize
@@ -1156,11 +1146,6 @@ ReleasePage.Changes = (props: {
 }) => {
   const diff = props.diff;
   const docs = diff?.docs || [];
-  const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
-  const selected =
-    docs.find((doc) => doc.docId === selectedDocId) ||
-    docs.find((doc) => doc.status !== 'unchanged') ||
-    docs[0];
 
   if (props.diffLoading) {
     return <Spinner className="text-muted" />;
@@ -1177,94 +1162,23 @@ ReleasePage.Changes = (props: {
   const numChanged = docs.filter((doc) => doc.status !== 'unchanged').length;
 
   return (
-    <div className="ReleasePage__changes flex flex-col gap-4">
-      <div className="ReleasePage__changesToolbar">
+    <DocsDiffViewer
+      className="ReleasePage__changes"
+      docs={docs}
+      beforeVersion={labels.before}
+      afterVersion={labels.after}
+      alwaysShowDocList={true}
+      deferVisualLoad={true}
+      summary={
         <Text size="body-sm" color="gray">
           {numChanged} of {docs.length} {docs.length === 1 ? 'doc' : 'docs'}{' '}
           changed, comparing <b>{labels.before}</b> to <b>{labels.after}</b>.
           {diff.mode === 'released' &&
             ' These are the changes made when the release was published.'}
         </Text>
-      </div>
-
-      <Surface className="ReleasePage__changesPanes flex min-h-100 flex-col md:flex-row">
-        <div
-          className="ReleasePage__changesList max-h-60 shrink-0 overflow-y-auto border-0 border-b border-solid border-border py-2 md:max-h-none md:w-70 md:border-b-0 md:border-r"
-          role="listbox"
-          aria-label="Docs"
-        >
-          {docs.map((doc) => (
-            <button
-              key={doc.docId}
-              type="button"
-              role="option"
-              aria-selected={doc === selected}
-              className="ReleasePage__changesItem m-0 flex w-full cursor-pointer appearance-none flex-col gap-1 border-0 bg-transparent px-4 py-2.5 text-left font-sans text-fg hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus aria-selected:bg-surface-active"
-              onClick={() => setSelectedDocId(doc.docId)}
-            >
-              <div className="ReleasePage__changesDocId text-sm font-semibold wrap-anywhere">
-                {doc.docId}
-              </div>
-              <div className="ReleasePage__changesMeta flex items-center gap-2 text-sm text-muted">
-                <span
-                  className={cn(
-                    'ReleasePage__status',
-                    `ReleasePage__status--${doc.status}`,
-                    'rounded-sm px-1.5 py-px text-xs font-semibold',
-                    STATUS_CLASSES[doc.status]
-                  )}
-                >
-                  {DOC_DIFF_STATUS_LABELS[doc.status]}
-                </span>
-                {doc.status === 'modified' && doc.changes.length > 0 && (
-                  <span>
-                    {doc.changes.length === 1
-                      ? '1 change'
-                      : `${doc.changes.length} changes`}
-                  </span>
-                )}
-              </div>
-            </button>
-          ))}
-        </div>
-        <div className="ReleasePage__changesDiff min-w-0 flex-1 p-4 md:px-6 md:py-5">
-          {selected && (
-            <>
-              <div className="ReleasePage__changesDiffHeader mb-4 flex items-center gap-3">
-                <Heading size="h3" className="min-w-0 wrap-anywhere">
-                  {selected.docId}
-                </Heading>
-                <Button
-                  className="ReleasePage__openDoc ml-auto"
-                  size="xs"
-                  href={`/cms/content/${selected.docId}`}
-                >
-                  Open doc
-                </Button>
-              </div>
-              <DocDiffViewer
-                key={selected.docId}
-                left={{docId: selected.docId, versionId: labels.before}}
-                right={{docId: selected.docId, versionId: labels.after}}
-                docs={{left: selected.before, right: selected.after}}
-                deferVisualLoad={true}
-                showAiSummary={false}
-              />
-            </>
-          )}
-        </div>
-      </Surface>
-    </div>
+      }
+    />
   );
-};
-
-/** Colors of the status pill in the changes list. */
-const STATUS_CLASSES: Record<ReleaseDocDiffStatus, string> = {
-  added: 'bg-success-soft text-success',
-  removed: 'bg-danger-soft text-danger',
-  modified: 'bg-warning-soft text-warning',
-  unchanged: 'bg-chip text-muted',
-  missing: 'bg-danger-soft text-danger',
 };
 
 /** Fetches the data sources with the given ids, keyed by id. */
