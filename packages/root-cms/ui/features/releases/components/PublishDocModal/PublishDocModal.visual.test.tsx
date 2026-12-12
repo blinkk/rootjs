@@ -382,16 +382,38 @@ describe('PublishDocModal', () => {
       .toBeVisible();
   });
 
-  it('opens the diff in a modal', async () => {
-    await page.viewport(1000, 640);
+  it('links diff and visual diff actions to the full-page compare view in a new tab', async () => {
+    (window as any).__ROOT_CTX = {
+      ...ROOT_CTX,
+      collections: {
+        Pages: {
+          ...ROOT_CTX.collections.Pages,
+          url: '/{slug}',
+        },
+      },
+    };
+    await page.viewport(680, 640);
     renderModal('Pages/spring-harvest', {width: 640, height: 560});
 
-    await page.getByRole('button', {name: 'View diff'}).click();
-    const dialog = page.getByRole('dialog');
-    await expect.element(dialog.getByText('/garden').first()).toBeVisible();
+    const diffLink = page.getByRole('link', {name: 'View diff'});
+    await expect.element(diffLink).toBeVisible();
     await expect
-      .element(dialog)
-      .toMatchScreenshot('publish-doc-modal-diff.png');
+      .element(diffLink)
+      .toHaveAttribute(
+        'href',
+        '/cms/compare?left=Pages/spring-harvest@published&right=Pages/spring-harvest@draft&view=changes'
+      );
+    await expect.element(diffLink).toHaveAttribute('target', '_blank');
+
+    const visualDiffLink = page.getByRole('link', {name: 'Visual diff'});
+    await expect.element(visualDiffLink).toBeVisible();
+    await expect
+      .element(visualDiffLink)
+      .toHaveAttribute(
+        'href',
+        '/cms/compare?left=Pages/spring-harvest@published&right=Pages/spring-harvest@draft&view=visual'
+      );
+    await expect.element(visualDiffLink).toHaveAttribute('target', '_blank');
   });
 
   it('opens the ai summary in a modal', async () => {

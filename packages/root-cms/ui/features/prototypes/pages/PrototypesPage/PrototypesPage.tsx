@@ -9,9 +9,9 @@ import {
   IconPencil,
   IconPhotoUp,
   IconPlus,
+  IconRobot,
   IconSearch,
   IconShare,
-  IconSparkles,
   IconTrash,
   IconX,
 } from '@tabler/icons-preact';
@@ -871,7 +871,7 @@ const EMPTY_STATE_STEPS: EmptyStateStep[] = [
       'Create a board to arrange desktop and mobile page explorations side by side.',
   },
   {
-    icon: <IconSparkles size={20} stroke={1.5} />,
+    icon: <IconRobot size={20} stroke={1.5} />,
     title: 'Iterate with Root AI',
     description:
       'Compose with existing site components or propose net-new blocks safely.',

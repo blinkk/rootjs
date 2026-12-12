@@ -7,7 +7,6 @@ import {
   IconPaperclip,
   IconPlayerStop,
   IconRobot,
-  IconSparkles,
   IconX,
 } from '@tabler/icons-preact';
 import type {UIMessage} from 'ai';
@@ -961,7 +960,7 @@ function ConversationStream(props: ConversationStreamProps) {
       >
         <div className="flex flex-col items-center gap-1.5 text-center">
           <div className="flex size-9 items-center justify-center rounded-full border border-border bg-page text-strong">
-            <IconSparkles size={18} />
+            <IconRobot size={18} />
           </div>
           <div className="text-sm font-semibold text-strong">
             Design with Root AI
