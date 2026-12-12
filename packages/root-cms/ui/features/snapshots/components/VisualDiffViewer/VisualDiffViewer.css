@@ -1,0 +1,66 @@
+@layer components {
+  .VisualDiffViewer__hl {
+    position: absolute;
+    border-radius: 3px;
+    pointer-events: auto;
+    cursor: pointer;
+    transition:
+      box-shadow 140ms ease,
+      background-color 140ms ease;
+  }
+
+  .VisualDiffViewer__hl--before {
+    background-color: rgba(220, 38, 38, 0.14);
+    box-shadow: inset 0 0 0 1.5px rgba(220, 38, 38, 0.8);
+  }
+
+  .VisualDiffViewer__hl--before.VisualDiffViewer__hl--inline {
+    background-color: rgba(220, 38, 38, 0.22);
+    box-shadow: 0 0 0 1.5px rgba(220, 38, 38, 0.72);
+  }
+
+  .VisualDiffViewer__hl--after {
+    background-color: rgba(22, 163, 74, 0.14);
+    box-shadow: inset 0 0 0 1.5px rgba(22, 163, 74, 0.85);
+  }
+
+  .VisualDiffViewer__hl--after.VisualDiffViewer__hl--inline {
+    background-color: rgba(22, 163, 74, 0.22);
+    box-shadow: 0 0 0 1.5px rgba(22, 163, 74, 0.75);
+  }
+
+  .VisualDiffViewer__hl--active {
+    outline: 2.5px solid var(--cms-color-focus);
+    outline-offset: 1px;
+    z-index: 3;
+  }
+
+  .VisualDiffViewer__hlBadge {
+    position: absolute;
+    left: 6px;
+    top: -9px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: 0.02em;
+    color: var(--cms-color-text-inverse);
+    white-space: nowrap;
+    pointer-events: none;
+    box-shadow: var(--cms-shadow-sm);
+    z-index: 4;
+  }
+
+  .VisualDiffViewer__hlBadge--inside {
+    top: 4px;
+  }
+
+  .VisualDiffViewer__hlBadge--before {
+    background-color: var(--cms-color-danger);
+  }
+
+  .VisualDiffViewer__hlBadge--after {
+    background-color: var(--cms-color-success);
+  }
+}

@@ -11,6 +11,7 @@ import {cn} from '../../../../utils/classes.js';
 import {notifyErrors} from '../../../../utils/notifications.js';
 import {withTimeout} from '../../../../utils/with-timeout.js';
 import {testCollectionSupportsSnapshots} from '../../../snapshots/snapshots-utils.js';
+import {toMillis} from '../../doc-changes.js';
 import {
   type ComputedDocDiff,
   type DocDiffView,
@@ -177,6 +178,13 @@ export function DocDiffViewer(props: DocDiffViewerProps) {
     return [...locales];
   }, [leftDoc?.sys?.locales, rightDoc?.sys?.locales]);
 
+  const visualCacheVersion = [
+    toMillis(leftDoc?.sys?.modifiedAt),
+    toMillis(leftDoc?.sys?.publishedAt),
+    toMillis(rightDoc?.sys?.modifiedAt),
+    toMillis(rightDoc?.sys?.publishedAt),
+  ].join(':');
+
   const expandUrl = buildCompareUrl({left, right, view: activeView});
 
   if (loading) {
@@ -269,6 +277,7 @@ export function DocDiffViewer(props: DocDiffViewerProps) {
               left={left}
               right={right}
               locales={resolvedLocales}
+              cacheVersion={visualCacheVersion}
               deferLoad={Boolean(props.deferVisualLoad && !userClickedVisual)}
             />
           </div>
