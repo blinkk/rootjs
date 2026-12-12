@@ -1,7 +1,13 @@
+import './VisualDiffViewer.css';
+
 import {
   IconAlertTriangle,
   IconArrowsLeftRight,
+  IconChevronDown,
+  IconChevronUp,
   IconHelpCircle,
+  IconHighlight,
+  IconLayoutAlignMiddle,
   IconLink,
   IconLinkOff,
   IconRefresh,
@@ -20,6 +26,11 @@ import {Spinner} from '../../../../primitives/Spinner/Spinner.js';
 import {Tooltip} from '../../../../primitives/Tooltip/Tooltip.js';
 import {cn} from '../../../../utils/classes.js';
 import {buildVersionPreviewUrl, splitDocId} from '../../snapshots-utils.js';
+import type {
+  SpacerRegion,
+  VisualChangeItem,
+  VisualHighlightRect,
+} from '../../structural-diff.js';
 import {computeVisualDiff, type VisualDiffResult} from '../../visual-diff.js';
 
 export type VisualDiffMode = 'side-by-side' | 'swipe';
@@ -52,6 +63,11 @@ export interface VisualDiffViewerProps {
   locale?: string;
   /** Called when the user selects a preview locale. */
   onLocaleChange?: (locale: string) => void;
+  /**
+   * Optional revision token (e.g. doc `modifiedAt` timestamps) included in the
+   * capture cache key so saving an edit invalidates cached diffs immediately.
+   */
+  cacheVersion?: string;
 }
 
 const MODE_OPTIONS: Array<{value: VisualDiffMode; label: string}> = [
@@ -71,8 +87,9 @@ const HELP_TOOLTIP_LABEL =
 const BOUNDED_SCROLL_STYLE = {maxHeight: '75vh'} as const;
 
 /**
- * Compares two document preview versions visually using rasterized screenshots
- * in Side-by-side (with synchronized scrolling) or Swipe slider mode.
+ * Compares two document preview versions visually using shift-tolerant
+ * DOM-aware red/green highlights, optional phantom spacer alignment, and
+ * synchronized Side-by-side or Swipe views.
  */
 export function VisualDiffViewer(props: VisualDiffViewerProps) {
   const [uncontrolledMode, setUncontrolledMode] =
@@ -82,6 +99,9 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
   const [uncontrolledLocale, setUncontrolledLocale] = useState<string>('');
   const [sliderPos, setSliderPos] = useState<number>(50);
   const [syncScroll, setSyncScroll] = useState<boolean>(true);
+  const [showHighlights, setShowHighlights] = useState<boolean>(true);
+  const [alignShifted, setAlignShifted] = useState<boolean>(true);
+  const [activeChangeId, setActiveChangeId] = useState<string | null>(null);
   const [hasLoaded, setHasLoaded] = useState<boolean>(!props.deferLoad);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -127,10 +147,14 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
   const captureSeqRef = useRef(0);
   const capturedKeyRef = useRef<string>('');
 
-  // Side-by-side scroll sync refs.
+  // Side-by-side scroll sync and programmatic jump refs.
   const leftPaneScrollRef = useRef<HTMLDivElement | null>(null);
   const rightPaneScrollRef = useRef<HTMLDivElement | null>(null);
-  const paneSyncLockRef = useRef<'left' | 'right' | null>(null);
+  const swipeScrollRef = useRef<HTMLDivElement | null>(null);
+  const leftImgRef = useRef<HTMLImageElement | null>(null);
+  const rightImgRef = useRef<HTMLImageElement | null>(null);
+  const swipeImgRef = useRef<HTMLImageElement | null>(null);
+  const paneSyncLockRef = useRef<'left' | 'right' | 'jump' | null>(null);
   const paneScrollOffsetRef = useRef<number>(0);
   const syncScrollRef = useRef<boolean>(syncScroll);
   syncScrollRef.current = syncScroll;
@@ -190,9 +214,14 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
     });
   }, [props.right.docId, props.right.versionId, effectiveLocale]);
 
+  const cacheVersion = props.cacheVersion || '';
+
   const captureKey = useMemo(
-    () => (leftUrl && rightUrl ? `${leftUrl}\0${rightUrl}\0${viewport}` : ''),
-    [leftUrl, rightUrl, viewport]
+    () =>
+      leftUrl && rightUrl
+        ? `${leftUrl}\0${rightUrl}\0${viewport}\0${cacheVersion}`
+        : '',
+    [leftUrl, rightUrl, viewport, cacheVersion]
   );
 
   const disposeResult = useCallback(() => {
@@ -208,6 +237,7 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
         disposeResult();
         capturedKeyRef.current = '';
         setResult(null);
+        setActiveChangeId(null);
         setError('Preview URL is not configured for this document.');
         setLoading(false);
         return;
@@ -220,6 +250,7 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
           leftUrl,
           rightUrl,
           viewport,
+          cacheVersion,
           forceRefresh: options?.forceRefresh,
         });
         if (seq !== captureSeqRef.current) {
@@ -228,8 +259,9 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
         }
         disposeResult();
         resultRef.current = next;
-        capturedKeyRef.current = `${leftUrl}\0${rightUrl}\0${viewport}`;
+        capturedKeyRef.current = `${leftUrl}\0${rightUrl}\0${viewport}\0${cacheVersion}`;
         paneScrollOffsetRef.current = 0;
+        setActiveChangeId(null);
         setResult(next);
       } catch (err) {
         if (seq !== captureSeqRef.current) {
@@ -245,7 +277,7 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
         }
       }
     },
-    [leftUrl, rightUrl, viewport, disposeResult]
+    [leftUrl, rightUrl, viewport, cacheVersion, disposeResult]
   );
 
   useEffect(() => {
@@ -317,6 +349,114 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
     });
   }, []);
 
+  const useAligned = Boolean(alignShifted && result?.hasShifts);
+  const displayHeight = result
+    ? useAligned
+      ? result.alignedHeight
+      : result.maxHeight
+    : 1;
+  const displayBeforeUrl = result
+    ? useAligned
+      ? result.alignedBeforeUrl
+      : result.beforeUrl
+    : '';
+  const displayAfterUrl = result
+    ? useAligned
+      ? result.alignedAfterUrl
+      : result.afterUrl
+    : '';
+  const displayBeforeHighlights = result
+    ? useAligned
+      ? result.alignedBeforeHighlights
+      : result.beforeHighlights
+    : [];
+  const displayAfterHighlights = result
+    ? useAligned
+      ? result.alignedAfterHighlights
+      : result.afterHighlights
+    : [];
+
+  const scrollToChange = useCallback(
+    (change: VisualChangeItem) => {
+      if (!result) {
+        return;
+      }
+      const totalH = useAligned ? result.alignedHeight : result.maxHeight;
+      if (totalH <= 0) {
+        return;
+      }
+      const scrollContainer = (
+        container: HTMLDivElement | null,
+        img: HTMLImageElement | null,
+        targetY: number
+      ) => {
+        if (!container || !img || img.clientHeight <= 0) {
+          return;
+        }
+        const scaledY = (targetY / totalH) * img.clientHeight;
+        const desiredTop = Math.max(0, scaledY - container.clientHeight * 0.3);
+        container.scrollTo({top: desiredTop, behavior: 'smooth'});
+      };
+
+      if (mode === 'swipe') {
+        const y = useAligned
+          ? change.alignedY
+          : (change.afterRect?.y ?? change.beforeRect?.y ?? 0);
+        scrollContainer(swipeScrollRef.current, swipeImgRef.current, y);
+        return;
+      }
+
+      const leftY = useAligned
+        ? change.alignedY
+        : (change.beforeRect?.y ?? change.afterRect?.y ?? 0);
+      const rightY = useAligned
+        ? change.alignedY
+        : (change.afterRect?.y ?? change.beforeRect?.y ?? 0);
+
+      paneSyncLockRef.current = 'jump';
+      scrollContainer(leftPaneScrollRef.current, leftImgRef.current, leftY);
+      scrollContainer(rightPaneScrollRef.current, rightImgRef.current, rightY);
+      window.setTimeout(() => {
+        if (paneSyncLockRef.current === 'jump') {
+          paneSyncLockRef.current = null;
+          if (leftPaneScrollRef.current && rightPaneScrollRef.current) {
+            paneScrollOffsetRef.current =
+              rightPaneScrollRef.current.scrollTop -
+              leftPaneScrollRef.current.scrollTop;
+          }
+        }
+      }, 450);
+    },
+    [result, useAligned, mode]
+  );
+
+  const handleStepChange = useCallback(
+    (delta: 1 | -1) => {
+      if (!result || result.changes.length === 0) {
+        return;
+      }
+      const list = result.changes;
+      const currentIdx = list.findIndex((c) => c.id === activeChangeId);
+      const nextIdx =
+        currentIdx === -1
+          ? delta > 0
+            ? 0
+            : list.length - 1
+          : (currentIdx + delta + list.length) % list.length;
+      const nextChange = list[nextIdx];
+      setActiveChangeId(nextChange.id);
+      if (!showHighlights) {
+        setShowHighlights(true);
+      }
+      scrollToChange(nextChange);
+    },
+    [result, activeChangeId, showHighlights, scrollToChange]
+  );
+
+  const handleSelectHighlight = useCallback((changeId: string) => {
+    setActiveChangeId((prev) => (prev === changeId ? null : changeId));
+  }, []);
+
   const vp = SNAPSHOT_VIEWPORT_DIMENSIONS[viewport];
   const scrollStyle = props.fullHeight ? undefined : BOUNDED_SCROLL_STYLE;
   const showPreviewModeWarning =
@@ -324,6 +464,20 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
     result &&
     !result.previewModeSupported &&
     Boolean(leftUrl && rightUrl && leftUrl !== rightUrl);
+
+  const totalChanges = result?.changes.length ?? 0;
+  const activeChangeIdx =
+    result && activeChangeId
+      ? result.changes.findIndex((c) => c.id === activeChangeId)
+      : -1;
+  const beforeSpacers = useMemo(
+    () => (result?.spacers || []).filter((s) => s.side === 'before'),
+    [result?.spacers]
+  );
+  const afterSpacers = useMemo(
+    () => (result?.spacers || []).filter((s) => s.side === 'after'),
+    [result?.spacers]
+  );
 
   return (
     <div
@@ -362,7 +516,116 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
             />
           )}
         </div>
-        <div className="VisualDiffViewer__toolbarRight flex items-center gap-1.5">
+        <div className="VisualDiffViewer__toolbarRight flex flex-wrap items-center gap-1.5">
+          {!loading && result && (
+            <div className="VisualDiffViewer__summary mr-1 flex items-center gap-1.5 text-xs font-semibold">
+              {totalChanges === 0 ? (
+                <span className="VisualDiffViewer__summaryEmpty rounded-sm bg-chip px-1.5 py-0.5 font-medium text-muted">
+                  No visual changes
+                </span>
+              ) : (
+                <>
+                  {result.counts.added > 0 && (
+                    <span
+                      className="VisualDiffViewer__summaryPill rounded-sm bg-success-soft px-1.5 py-0.5 text-success"
+                      title={`${result.counts.added} added`}
+                    >
+                      +{result.counts.added}
+                    </span>
+                  )}
+                  {result.counts.removed > 0 && (
+                    <span
+                      className="VisualDiffViewer__summaryPill rounded-sm bg-danger-soft px-1.5 py-0.5 text-danger"
+                      title={`${result.counts.removed} removed`}
+                    >
+                      −{result.counts.removed}
+                    </span>
+                  )}
+                  {result.counts.modified > 0 && (
+                    <span
+                      className="VisualDiffViewer__summaryPill rounded-sm bg-warning-soft px-1.5 py-0.5 text-warning"
+                      title={`${result.counts.modified} edited`}
+                    >
+                      ~{result.counts.modified}
+                    </span>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {!loading && totalChanges > 0 && (
+            <div className="VisualDiffViewer__stepper flex items-center gap-0.5">
+              <span className="VisualDiffViewer__stepperCount mr-1 font-mono text-xs text-muted">
+                {activeChangeIdx >= 0
+                  ? `${activeChangeIdx + 1}/${totalChanges}`
+                  : `0/${totalChanges}`}
+              </span>
+              <IconButton
+                label="Previous visual change"
+                tooltipPlacement="bottom"
+                size="xs"
+                variant="default"
+                onClick={() => handleStepChange(-1)}
+              >
+                <IconChevronUp />
+              </IconButton>
+              <IconButton
+                label="Next visual change"
+                tooltipPlacement="bottom"
+                size="xs"
+                variant="default"
+                onClick={() => handleStepChange(1)}
+              >
+                <IconChevronDown />
+              </IconButton>
+            </div>
+          )}
+
+          {!loading && totalChanges > 0 && (
+            <IconButton
+              label={
+                showHighlights ? 'Hide diff highlights' : 'Show diff highlights'
+              }
+              tooltip={
+                showHighlights
+                  ? 'Diff highlights visible (click to hide)'
+                  : 'Diff highlights hidden (click to show)'
+              }
+              tooltipPlacement="bottom"
+              pressed={showHighlights}
+              size="xs"
+              variant={showHighlights ? 'blue-light' : 'default'}
+              onClick={() => setShowHighlights((prev) => !prev)}
+              className="VisualDiffViewer__toggleHighlights"
+            >
+              <IconHighlight />
+            </IconButton>
+          )}
+
+          {!loading && result?.hasShifts && (
+            <IconButton
+              label={
+                alignShifted
+                  ? 'Disable shifted section alignment'
+                  : 'Align shifted sections'
+              }
+              tooltip={
+                alignShifted
+                  ? 'Shifted sections aligned with spacers (click for raw layout)'
+                  : 'Raw layout (click to align shifted sections with spacers)'
+              }
+              tooltipPlacement="bottom"
+              pressed={alignShifted}
+              size="xs"
+              variant={alignShifted ? 'blue-light' : 'default'}
+              onClick={() => setAlignShifted((prev) => !prev)}
+              className="VisualDiffViewer__toggleAlign"
+            >
+              <IconLayoutAlignMiddle />
+            </IconButton>
+          )}
+
           {mode === 'side-by-side' && (
             <IconButton
               label={
@@ -492,8 +755,10 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
             >
               <div className="VisualDiffViewer__pane flex min-h-0 flex-col overflow-hidden rounded-md border border-border bg-surface">
                 <div className="VisualDiffViewer__paneHeader flex shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-hover px-3 py-1.5 text-xs font-medium text-muted">
-                  <span className="truncate">{leftLabel}</span>
-                  <span className="shrink-0">
+                  <span className="truncate font-semibold text-danger">
+                    {leftLabel}
+                  </span>
+                  <span className="shrink-0 font-mono">
                     {result.width}×{result.beforeHeight}
                   </span>
                 </div>
@@ -506,17 +771,31 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
                     props.fullHeight && 'min-h-0 flex-1'
                   )}
                 >
-                  <img
-                    src={result.beforeUrl}
-                    alt={`Before snapshot: ${leftLabel}`}
-                    className="VisualDiffViewer__img block h-auto w-full rounded-sm border border-border bg-surface"
-                  />
+                  <div className="VisualDiffViewer__imgWrap relative overflow-hidden rounded-sm border border-border bg-surface">
+                    <img
+                      ref={leftImgRef}
+                      src={displayBeforeUrl}
+                      alt={`Before snapshot: ${leftLabel}`}
+                      className="VisualDiffViewer__img block h-auto w-full"
+                    />
+                    <DiffOverlayLayer
+                      side="before"
+                      width={result.width}
+                      height={displayHeight}
+                      highlights={showHighlights ? displayBeforeHighlights : []}
+                      spacers={useAligned ? beforeSpacers : []}
+                      activeChangeId={activeChangeId}
+                      onSelectChange={handleSelectHighlight}
+                    />
+                  </div>
                 </div>
               </div>
               <div className="VisualDiffViewer__pane flex min-h-0 flex-col overflow-hidden rounded-md border border-border bg-surface">
                 <div className="VisualDiffViewer__paneHeader flex shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-hover px-3 py-1.5 text-xs font-medium text-muted">
-                  <span className="truncate">{rightLabel}</span>
-                  <span className="shrink-0">
+                  <span className="truncate font-semibold text-success">
+                    {rightLabel}
+                  </span>
+                  <span className="shrink-0 font-mono">
                     {result.width}×{result.afterHeight}
                   </span>
                 </div>
@@ -529,11 +808,23 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
                     props.fullHeight && 'min-h-0 flex-1'
                   )}
                 >
-                  <img
-                    src={result.afterUrl}
-                    alt={`After snapshot: ${rightLabel}`}
-                    className="VisualDiffViewer__img block h-auto w-full rounded-sm border border-border bg-surface"
-                  />
+                  <div className="VisualDiffViewer__imgWrap relative overflow-hidden rounded-sm border border-border bg-surface">
+                    <img
+                      ref={rightImgRef}
+                      src={displayAfterUrl}
+                      alt={`After snapshot: ${rightLabel}`}
+                      className="VisualDiffViewer__img block h-auto w-full"
+                    />
+                    <DiffOverlayLayer
+                      side="after"
+                      width={result.width}
+                      height={displayHeight}
+                      highlights={showHighlights ? displayAfterHighlights : []}
+                      spacers={useAligned ? afterSpacers : []}
+                      activeChangeId={activeChangeId}
+                      onSelectChange={handleSelectHighlight}
+                    />
+                  </div>
                 </div>
               </div>
             </div>
@@ -548,14 +839,15 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
             >
               <div className="VisualDiffViewer__paneHeader flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-hover px-3 py-1.5 text-xs font-medium text-muted">
                 <span className="truncate">
-                  Before: <strong className="text-fg">{leftLabel}</strong>
+                  Before: <strong className="text-danger">{leftLabel}</strong>
                 </span>
                 <span className="shrink-0 font-mono">{sliderPos}%</span>
                 <span className="truncate">
-                  After: <strong className="text-fg">{rightLabel}</strong>
+                  After: <strong className="text-success">{rightLabel}</strong>
                 </span>
               </div>
               <div
+                ref={swipeScrollRef}
                 style={scrollStyle}
                 className={cn(
                   'VisualDiffViewer__swipeScroll overflow-auto bg-surface-hover p-2',
@@ -564,16 +856,49 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
               >
                 <div className="VisualDiffViewer__swipeViewport relative mx-auto max-w-5xl select-none overflow-hidden rounded-sm border border-border bg-surface">
                   <img
-                    src={result.afterUrl}
+                    ref={swipeImgRef}
+                    src={displayAfterUrl}
                     alt={`After snapshot: ${rightLabel}`}
                     className="VisualDiffViewer__swipeAfter block h-auto w-full"
                   />
+                  {showHighlights && (
+                    <div
+                      className="pointer-events-none absolute inset-0"
+                      style={{clipPath: `inset(0 0 0 ${sliderPos}%)`}}
+                    >
+                      <DiffOverlayLayer
+                        side="after"
+                        width={result.width}
+                        height={displayHeight}
+                        highlights={displayAfterHighlights}
+                        spacers={useAligned ? afterSpacers : []}
+                        activeChangeId={activeChangeId}
+                        interactive={false}
+                      />
+                    </div>
+                  )}
                   <img
-                    src={result.beforeUrl}
+                    src={displayBeforeUrl}
                     alt={`Before snapshot: ${leftLabel}`}
                     className="VisualDiffViewer__swipeBefore pointer-events-none absolute inset-0 block h-full w-full"
                     style={{clipPath: `inset(0 ${100 - sliderPos}% 0 0)`}}
                   />
+                  {showHighlights && (
+                    <div
+                      className="pointer-events-none absolute inset-0"
+                      style={{clipPath: `inset(0 ${100 - sliderPos}% 0 0)`}}
+                    >
+                      <DiffOverlayLayer
+                        side="before"
+                        width={result.width}
+                        height={displayHeight}
+                        highlights={displayBeforeHighlights}
+                        spacers={useAligned ? beforeSpacers : []}
+                        activeChangeId={activeChangeId}
+                        interactive={false}
+                      />
+                    </div>
+                  )}
                   <div
                     aria-hidden="true"
                     className="VisualDiffViewer__swipeDivider pointer-events-none absolute inset-y-0 w-0.5 bg-primary shadow-sm"
@@ -598,6 +923,102 @@ export function VisualDiffViewer(props: VisualDiffViewerProps) {
           )}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * Renders percentage-positioned red/green visual diff highlight overlays and
+ * phantom spacer labels over a captured preview image.
+ */
+function DiffOverlayLayer(props: {
+  side: 'before' | 'after';
+  width: number;
+  height: number;
+  highlights: VisualHighlightRect[];
+  spacers: SpacerRegion[];
+  activeChangeId: string | null;
+  interactive?: boolean;
+  onSelectChange?: (changeId: string) => void;
+}) {
+  const {width, height} = props;
+  if (
+    width <= 0 ||
+    height <= 0 ||
+    (props.highlights.length === 0 && props.spacers.length === 0)
+  ) {
+    return null;
+  }
+
+  const interactive = props.interactive !== false;
+
+  return (
+    <div className="VisualDiffViewer__overlay pointer-events-none absolute inset-0">
+      {props.spacers.map((spacer, idx) => {
+        if (spacer.height < 28) {
+          return null;
+        }
+        return (
+          <div
+            key={`spacer-${idx}`}
+            className="VisualDiffViewer__spacerLabel pointer-events-none absolute inset-x-0 flex items-center justify-center px-2 text-center"
+            style={{
+              top: `${(spacer.y / height) * 100}%`,
+              height: `${(spacer.height / height) * 100}%`,
+            }}
+          >
+            <span className="truncate rounded-sm border border-border bg-surface/90 px-2 py-0.5 text-xs font-medium text-muted shadow-xs">
+              {spacer.label}
+            </span>
+          </div>
+        );
+      })}
+      {props.highlights.map((hl, idx) => {
+        const isActive = props.activeChangeId === hl.changeId;
+        const showBadge =
+          hl.granularity === 'block' &&
+          (hl.kind === 'added' || hl.kind === 'removed') &&
+          hl.height >= 26 &&
+          hl.width >= 60;
+        const badgeText =
+          hl.kind === 'added' ? `+ ${hl.label}` : `− ${hl.label}`;
+        return (
+          <div
+            key={`${hl.changeId}-${idx}`}
+            title={hl.label}
+            onClick={
+              interactive && props.onSelectChange
+                ? () => props.onSelectChange!(hl.changeId)
+                : undefined
+            }
+            className={cn(
+              'VisualDiffViewer__hl',
+              `VisualDiffViewer__hl--${props.side}`,
+              hl.granularity === 'inline' && 'VisualDiffViewer__hl--inline',
+              isActive && 'VisualDiffViewer__hl--active',
+              !interactive && 'pointer-events-none'
+            )}
+            style={{
+              left: `${(hl.x / width) * 100}%`,
+              top: `${(hl.y / height) * 100}%`,
+              width: `${(hl.width / width) * 100}%`,
+              height: `${(hl.height / height) * 100}%`,
+            }}
+          >
+            {showBadge && (
+              <span
+                className={cn(
+                  'VisualDiffViewer__hlBadge',
+                  `VisualDiffViewer__hlBadge--${props.side}`,
+                  hl.y < 14 && 'VisualDiffViewer__hlBadge--inside'
+                )}
+              >
+                {badgeText}
+              </span>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

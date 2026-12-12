@@ -5,6 +5,10 @@ import {
   SNAPSHOT_VIEWPORT_DIMENSIONS,
   type SnapshotViewport,
 } from '../../../shared/snapshots.js';
+import {
+  type DomLayoutSnapshot,
+  extractDomLayoutSnapshot,
+} from './dom-diff-snapshot.js';
 
 export interface CaptureIframeOptions {
   /** Preview URL to load inside an offscreen iframe. */
@@ -13,6 +17,8 @@ export interface CaptureIframeOptions {
   viewport: SnapshotViewport;
   /** Timeout waiting for iframe load in ms. Defaults to 12000. */
   timeoutMs?: number;
+  /** When true, also extracts a DOM layout snapshot before rasterizing. */
+  extractDom?: boolean;
 }
 
 export interface CapturedPageCanvas {
@@ -24,10 +30,14 @@ export interface CapturedPageCanvas {
   height: number;
   /** Whether the preview response included the `x-root-cms-preview` header matching expectations. */
   hasPreviewModeHeader: boolean;
+  /** Extracted DOM layout snapshot when `extractDom` is enabled. */
+  domSnapshot?: DomLayoutSnapshot;
 }
 
 const DEFAULT_LOAD_TIMEOUT_MS = 12000;
-const ASSET_SETTLE_TIMEOUT_MS = 2000;
+const ASSET_SETTLE_TIMEOUT_MS = 2500;
+const STYLESHEET_SETTLE_TIMEOUT_MS = 2000;
+const DEV_RELOAD_SETTLE_MS = 260;
 const ASSET_FETCH_TIMEOUT_MS = 8000;
 const SVG_DECODE_TIMEOUT_MS = 10000;
 const MAX_SCROLL_STEPS = 10;
@@ -179,8 +189,132 @@ async function revealPageSections(
 }
 
 /**
- * Waits for web fonts and images to settle, capped at 2 seconds so stalled
- * third-party resources never block capture indefinitely.
+ * Waits for `<link rel="stylesheet">` tags and Vite dev-injected CSS modules
+ * (`<style data-vite-dev-id>`) to finish applying so snapshots don't capture
+ * unstyled HTML (e.g. giant unstyled SVG icons) on first load.
+ */
+async function waitForStylesheets(doc: Document): Promise<void> {
+  const pendingLinks: Promise<unknown>[] = [];
+  const links = Array.from(doc.querySelectorAll('link[rel="stylesheet"]'));
+  for (const link of links) {
+    const linkEl = link as HTMLLinkElement;
+    if (!linkEl.sheet) {
+      pendingLinks.push(
+        new Promise<void>((resolve) => {
+          linkEl.addEventListener('load', () => resolve(), {once: true});
+          linkEl.addEventListener('error', () => resolve(), {once: true});
+        })
+      );
+    }
+  }
+  if (pendingLinks.length > 0) {
+    await Promise.race([
+      Promise.all(pendingLinks),
+      sleep(STYLESHEET_SETTLE_TIMEOUT_MS),
+    ]);
+  }
+
+  // In Vite dev mode (`root dev`), SCSS/CSS imports are injected dynamically by
+  // `<script type="module">` after `load`. Wait briefly until Vite styles mount
+  // (or until at least one stylesheet is present).
+  const hasViteClient = Boolean(
+    doc.querySelector('script[src*="/@vite/client"]')
+  );
+  if (hasViteClient) {
+    const deadline = Date.now() + STYLESHEET_SETTLE_TIMEOUT_MS;
+    let lastCount = doc.querySelectorAll('style[data-vite-dev-id]').length;
+    while (lastCount === 0 && Date.now() < deadline) {
+      await sleep(40);
+      lastCount = doc.querySelectorAll('style[data-vite-dev-id]').length;
+    }
+    // Give concurrent Vite CSS modules one brief settle tick after the first
+    // style mounts so all module styles are applied before measuring rects.
+    if (lastCount > 0) {
+      await sleep(80);
+    }
+  } else if (doc.styleSheets.length === 0) {
+    const deadline = Date.now() + 400;
+    while (doc.styleSheets.length === 0 && Date.now() < deadline) {
+      await sleep(40);
+    }
+  }
+}
+
+/**
+ * Waits until the iframe document stops triggering immediate reloads (such as
+ * Vite's "optimized dependencies changed. reloading" on cold first load).
+ */
+async function waitForStableDocument(
+  iframe: HTMLIFrameElement,
+  timeoutMs: number
+): Promise<{doc: Document; win: Window}> {
+  const deadline = Date.now() + timeoutMs;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const doc = iframe.contentDocument;
+    const win = iframe.contentWindow;
+    if (!doc || !win || !doc.documentElement) {
+      throw new Error(
+        'Preview document is inaccessible (cross-origin or empty).'
+      );
+    }
+
+    const isViteDev = Boolean(
+      doc.querySelector('script[src*="/@vite/client"]')
+    );
+    const settleMs = isViteDev ? DEV_RELOAD_SETTLE_MS : 60;
+
+    let reloaded = false;
+    await new Promise<void>((resolve) => {
+      let finished = false;
+      const done = () => {
+        if (!finished) {
+          finished = true;
+          win.removeEventListener('beforeunload', onBeforeUnload);
+          iframe.removeEventListener('load', onReload);
+          resolve();
+        }
+      };
+
+      let timer = window.setTimeout(done, settleMs);
+
+      const onReload = () => {
+        reloaded = true;
+        window.clearTimeout(timer);
+        done();
+      };
+
+      const onBeforeUnload = () => {
+        reloaded = true;
+        window.clearTimeout(timer);
+        const remaining = Math.max(500, deadline - Date.now());
+        timer = window.setTimeout(done, remaining);
+      };
+
+      win.addEventListener('beforeunload', onBeforeUnload, {once: true});
+      iframe.addEventListener('load', onReload, {once: true});
+    });
+
+    if (!reloaded && iframe.contentDocument === doc) {
+      await waitForStylesheets(doc);
+      if (iframe.contentDocument === doc) {
+        return {doc, win};
+      }
+    }
+  }
+
+  const finalDoc = iframe.contentDocument;
+  const finalWin = iframe.contentWindow;
+  if (!finalDoc || !finalWin || !finalDoc.documentElement) {
+    throw new Error('Preview document is inaccessible after reload.');
+  }
+  await waitForStylesheets(finalDoc);
+  return {doc: finalDoc, win: finalWin};
+}
+
+/**
+ * Waits for web fonts and images to settle, capped so stalled third-party
+ * resources never block capture indefinitely.
  */
 async function waitForAssetsToSettle(doc: Document) {
   const tasks: Promise<unknown>[] = [];
@@ -361,23 +495,23 @@ export async function capturePreviewUrlToCanvas(
       document.body.appendChild(wrapper);
     });
 
-    const doc = iframe.contentDocument;
-    const win = iframe.contentWindow;
-    if (!doc || !win || !doc.documentElement) {
-      throw new Error(
-        `Preview document is inaccessible (cross-origin or empty): ${options.url}`
-      );
-    }
+    const {doc, win} = await waitForStableDocument(iframe, timeoutMs);
 
     freezeAnimations(doc);
     await revealPageSections(doc, win, vp.height);
+    await waitForStylesheets(doc);
     await waitForAssetsToSettle(doc);
+    await nextAnimationFrame(win);
 
     const docEl = doc.documentElement;
     const captureHeight = Math.max(
       vp.height,
       Math.min(docEl.scrollHeight || vp.height, SNAPSHOT_MAX_CAPTURE_HEIGHT)
     );
+
+    const domSnapshot = options.extractDom
+      ? extractDomLayoutSnapshot(doc, vp.width, captureHeight)
+      : undefined;
 
     const svg = await domToForeignObjectSvg(docEl, {
       width: vp.width,
@@ -440,6 +574,7 @@ export async function capturePreviewUrlToCanvas(
       width: canvas.width || vp.width,
       height: canvas.height || captureHeight,
       hasPreviewModeHeader,
+      domSnapshot,
     };
   } finally {
     wrapper.remove();

@@ -26,7 +26,7 @@ export function useCompareDraftModal(props: CompareDraftModalProps) {
         title: `Unpublished changes: ${props.docId}`,
         innerProps: props,
         overflow: 'inside',
-        size: 'min(calc(100% - 32px), 900px)',
+        size: 'min(calc(100% - 32px), 1280px)',
       });
     },
   };

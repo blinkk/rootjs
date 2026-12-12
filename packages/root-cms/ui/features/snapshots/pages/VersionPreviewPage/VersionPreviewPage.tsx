@@ -445,6 +445,7 @@ export function VersionPreviewPage() {
             leftLabel={compareTargets.leftLabel}
             rightLabel={compareTargets.rightLabel}
             locales={locales}
+            cacheVersion={`${toMillis(targetDoc?.sys?.modifiedAt)}:${toMillis(draftDoc?.sys?.modifiedAt)}:${toMillis(publishedDoc?.sys?.modifiedAt)}`}
             mode={diffMode}
             onModeChange={setDiffMode}
             viewport={diffViewport}
