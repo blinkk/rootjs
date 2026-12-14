@@ -6,6 +6,10 @@ are documented in this file.
 
 <!-- releases -->
 
+## 4.9.1 (2026-12-14)
+
+- **root-cms**: fix visual diff hang on pages with unloaded video elements ([#1708](https://github.com/blinkk/rootjs/pull/1708))
+
 ## 4.9.0 (2026-12-14)
 
 ### Minor Changes
