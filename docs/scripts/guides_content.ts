@@ -209,7 +209,7 @@ export const GUIDES: GuideSource[] = [
         id: 'live-preview',
         title: 'A live preview of the real site',
         body: richtext(
-          'The preview is not an approximation. It is the actual website, rendered with the draft content, so what editors see is what visitors will get. Editors can view desktop, tablet, and mobile sizes side by side, switch languages, and click any element in the preview to jump straight to the field that controls it.',
+          'The preview is not an approximation. It is the actual website, rendered with the draft content, so what editors see is what visitors will get. Editors can view desktop, tablet, and mobile sizes side by side, switch languages, and click any element in the preview to jump straight to the field that controls it. When a draft has unpublished edits, editors can also open a visual diff to see what changed compared to the live page.',
           'Preview links can be shared with anyone who has access to the CMS. Stakeholders who only need to review can be given the read-only Viewer role.'
         ),
       },
@@ -289,9 +289,12 @@ export const GUIDES: GuideSource[] = [
         id: 'drafts-and-publishing',
         title: 'Drafts, then publish',
         body: richtext(
-          'Editing never changes the live site directly. Changes are saved to a draft, reviewed in preview, and published when ready. When publishing, editors can compare the draft to what is live, and add a short message describing the change — or let Root AI write one from the differences.',
+          'Editing never changes the live site directly. Changes are saved to a draft, reviewed in preview, and published when ready. Before publishing, editors can compare the draft to what is live — both field by field and visually, side by side or with a before-and-after swipe slider across desktop, tablet, and mobile — and add a short message describing the change, or let Root AI write one from the differences.',
           'Only people with an Editor or Admin role can publish, so contributors can prepare content that someone else approves.'
         ),
+        image: 'cms-visual-diff',
+        caption:
+          'Visual diff comparing the published page with a draft side by side, highlighting copy edits and a new banner while keeping unchanged sections aligned.',
       },
       {
         id: 'scheduling',
@@ -304,7 +307,7 @@ export const GUIDES: GuideSource[] = [
         id: 'releases',
         title: 'Releases: launch everything at once',
         body: richtext(
-          'A release groups many docs, and data such as a pricing spreadsheet, so they go live together. Teams build the release over days or weeks, preview it, and then publish it in one step or schedule it for launch time. Nothing in the release leaks out early, and nothing is left behind.'
+          'A release groups many docs, and data such as a pricing spreadsheet, so they go live together. Teams build the release over days or weeks, review field and visual diffs across every page in the release, and then publish it in one step or schedule it for launch time. Nothing in the release leaks out early, and nothing is left behind.'
         ),
         image: 'cms-releases',
         caption:
@@ -321,7 +324,7 @@ export const GUIDES: GuideSource[] = [
         id: 'history',
         title: 'Every version, recoverable',
         body: richtext(
-          'The CMS keeps a version every time a doc is saved, and a tagged version every time it is published. Anyone can compare two versions side by side, restore an earlier version, or copy one into a new doc. Individual fields have their own history too, so one paragraph can be rolled back without undoing the rest of the page.'
+          'The CMS keeps a version every time a doc is saved, and a tagged version every time it is published. Anyone can compare two versions side by side — inspecting both the changed fields and a visual diff of the rendered page — restore an earlier version, or copy one into a new doc. Individual fields have their own history too, so one paragraph can be rolled back without undoing the rest of the page.'
         ),
         image: 'cms-version-history',
         caption:

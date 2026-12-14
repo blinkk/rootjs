@@ -206,6 +206,15 @@
     "gcsPath": "/rootjs-dev.appspot.com/www/uploads/f5e4ec8abed0e0230f4e7d5ffa6217b4bcd50fcf.png",
     "hash": "0558e75844ab4402"
   },
+  "cms-visual-diff": {
+    "assetId": "LLcZBfEcYMTk",
+    "src": "https://lh3.googleusercontent.com/FhabPaHjfl_lvpBlswg91C2OlvrKJfWrENu6qtWYa51IjphPONROLZhAFeRl2h6bd29X8Yvq-s7Ib2YF7lwJaz3OyZffsrJZEgQ",
+    "width": 1920,
+    "height": 1200,
+    "alt": "The visual diff viewer in the Root.js CMS comparing the published and draft versions of a page side by side, highlighting a changed headline, edited body copy, and a newly added seasonal banner while keeping unchanged sections below aligned.",
+    "gcsPath": "/rootjs-dev.appspot.com/www/uploads/8785c8725142c5b9485aa176ebb673619fccea8a.png",
+    "hash": "ebf8778767f9934c"
+  },
   "meta-image": {
     "assetId": "TlnCzKSnV2OY",
     "src": "https://lh3.googleusercontent.com/iTZuy8SejJhJNXxfgYmIAKL4XPK--iNTSNjVz2obKW0uke1HPUTHbYgJ3Kt2mK2lmmmAUd5qK2rm0oq7E0jVODgCwUk7cbUT7-Hz",

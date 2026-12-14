@@ -34,9 +34,9 @@ export const MAX_SNAPSHOT_UPLOAD_BYTES = 10 * 1024 * 1024;
  */
 export const PREVIEW_MODE_HEADER = 'x-root-cms-preview';
 
-/** Documentation URL explaining preview query parameters and snapshot setup. */
+/** Documentation URL explaining staging, preview query parameters, and visual diffs. */
 export const SNAPSHOTS_DOCS_URL =
-  'https://rootjs.dev/docs/cms/visual-snapshots';
+  'https://rootjs.dev/docs/cms/staging-and-previews';
 
 /** Pattern matching a valid content-addressed snapshot object key. */
 export const SNAPSHOT_KEY_REGEX = /^[a-f0-9]{64}\.(webp|png)$/;
