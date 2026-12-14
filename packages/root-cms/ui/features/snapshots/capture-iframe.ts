@@ -39,18 +39,102 @@ const ASSET_SETTLE_TIMEOUT_MS = 2500;
 const STYLESHEET_SETTLE_TIMEOUT_MS = 2000;
 const DEV_RELOAD_SETTLE_MS = 260;
 const ASSET_FETCH_TIMEOUT_MS = 8000;
+const DOM_CAPTURE_TIMEOUT_MS = 20000;
 const SVG_DECODE_TIMEOUT_MS = 10000;
+const HEADER_CHECK_TIMEOUT_MS = 3000;
 const MAX_SCROLL_STEPS = 10;
+const MAX_VIDEO_SNAPSHOT_DIM = 1440;
 
 const VALID_XML_LOCAL_NAME_RE = /^[A-Za-z_][A-Za-z0-9._-]*$/;
 const INVALID_XML_CHARS_RE =
   // eslint-disable-next-line no-control-regex
   /[\u0000-\u0008\v\f\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/gu;
-const EXCLUDED_CAPTURE_TAGS = new Set(['HEAD', 'LINK', 'NOSCRIPT', 'SCRIPT']);
+// Exclude `VIDEO` so `modern-screenshot`'s `cloneVideo()` is never invoked
+// (it calls `loadMedia` without a timeout and waits indefinitely on `seeked`
+// for unloaded or `currentTime === 0` videos). Visible videos are replaced
+// with frame/poster `<img>` or layout placeholders before cloning.
+const EXCLUDED_CAPTURE_TAGS = new Set([
+  'HEAD',
+  'LINK',
+  'NOSCRIPT',
+  'SCRIPT',
+  'VIDEO',
+]);
+
+/** Computed CSS properties copied from a `<video>` onto its static replacement. */
+const VIDEO_LAYOUT_STYLE_PROPS = [
+  'align-self',
+  'aspect-ratio',
+  'background',
+  'border',
+  'border-radius',
+  'bottom',
+  'box-sizing',
+  'display',
+  'flex',
+  'grid-area',
+  'height',
+  'justify-self',
+  'left',
+  'margin',
+  'max-height',
+  'max-width',
+  'min-height',
+  'min-width',
+  'object-fit',
+  'object-position',
+  'opacity',
+  'overflow',
+  'padding',
+  'position',
+  'right',
+  'top',
+  'transform',
+  'visibility',
+  'width',
+  'z-index',
+] as const;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     window.setTimeout(resolve, ms);
+  });
+}
+
+/**
+ * Races `promise` against a timer so a stalled browser operation rejects
+ * cleanly instead of hanging indefinitely.
+ */
+function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  message: string
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(new Error(message));
+      }
+    }, timeoutMs);
+
+    promise.then(
+      (value) => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(value);
+        }
+      },
+      (err) => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          reject(err);
+        }
+      }
+    );
   });
 }
 
@@ -341,6 +425,179 @@ async function waitForAssetsToSettle(doc: Document) {
 }
 
 /**
+ * Collects all `<video>` elements in `doc` and any open shadow roots.
+ */
+function collectVideoElements(doc: Document): HTMLVideoElement[] {
+  const videos: HTMLVideoElement[] = [];
+  const queue: Array<Document | ShadowRoot> = [doc];
+  while (queue.length > 0) {
+    const root = queue.shift()!;
+    videos.push(...Array.from(root.querySelectorAll('video')));
+    for (const el of Array.from(root.querySelectorAll('*'))) {
+      if (el.shadowRoot) {
+        queue.push(el.shadowRoot);
+      }
+    }
+  }
+  return videos;
+}
+
+/**
+ * Draws the current frame of a loaded `<video>` (`readyState >= 2`) onto a
+ * parent-document canvas and encodes it as a PNG data URL. Returns `null` if
+ * the video has no decoded frame or is cross-origin tainted.
+ */
+function captureVideoFrameDataUrl(video: HTMLVideoElement): string | null {
+  if (video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) {
+    return null;
+  }
+  try {
+    const scale = Math.min(
+      1,
+      MAX_VIDEO_SNAPSHOT_DIM / Math.max(video.videoWidth, video.videoHeight)
+    );
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return null;
+    }
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/png');
+    return dataUrl && dataUrl !== 'data:,' ? dataUrl : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Copies class names and computed layout styles from a `<video>` onto its
+ * static replacement so rules targeting `video` tag selectors preserve box
+ * dimensions, positioning, and `object-fit`.
+ */
+function copyVideoLayoutStyles(
+  video: HTMLVideoElement,
+  target: HTMLElement,
+  computed: CSSStyleDeclaration
+) {
+  const className = video.getAttribute('class');
+  if (className) {
+    target.setAttribute('class', className);
+  }
+  for (const prop of VIDEO_LAYOUT_STYLE_PROPS) {
+    const value = computed.getPropertyValue(prop);
+    if (value) {
+      target.style.setProperty(prop, value);
+    }
+  }
+  if (computed.display === 'inline') {
+    target.style.display = 'inline-block';
+  }
+}
+
+/**
+ * Replaces `<video>` elements in the frozen throwaway iframe DOM before
+ * `modern-screenshot` runs. This avoids `modern-screenshot`'s `waitUntilLoad()`
+ * stalling on unloaded videos and prevents `cloneVideo()` from hanging forever
+ * on `seeked` for `HAVE_NOTHING` (`readyState === 0`) or `currentTime === 0`
+ * videos, while preserving rendered frames, posters, and layout geometry.
+ */
+function replaceVideosForCapture(
+  doc: Document,
+  win: Window,
+  captureHeight: number
+) {
+  const videos = collectVideoElements(doc);
+  for (const video of videos) {
+    if (!video.parentNode) {
+      continue;
+    }
+    const computed = win.getComputedStyle(video);
+    const rect = video.getBoundingClientRect();
+    const isVisibleInCapture =
+      computed.display !== 'none' &&
+      computed.visibility !== 'hidden' &&
+      parseFloat(computed.opacity || '1') > 0 &&
+      rect.width > 0 &&
+      rect.height > 0 &&
+      rect.top < captureHeight &&
+      rect.bottom > 0;
+
+    let imageSrc: string | null = null;
+    if (isVisibleInCapture) {
+      imageSrc = captureVideoFrameDataUrl(video);
+      if (!imageSrc) {
+        const posterAttr = video.getAttribute('poster')?.trim();
+        if (posterAttr && video.poster) {
+          imageSrc = video.poster;
+        }
+      }
+    }
+
+    if (imageSrc) {
+      const img = doc.createElement('img');
+      img.src = imageSrc;
+      img.alt = '';
+      img.loading = 'eager';
+      img.decoding = 'sync';
+      copyVideoLayoutStyles(video, img, computed);
+      video.replaceWith(img);
+    } else {
+      const placeholder = doc.createElement('div');
+      placeholder.setAttribute('data-root-snapshot-video-placeholder', 'true');
+      copyVideoLayoutStyles(video, placeholder, computed);
+      video.replaceWith(placeholder);
+    }
+  }
+}
+
+/**
+ * Filter predicate passed to `modern-screenshot`'s `domToForeignObjectSvg()`.
+ * Excludes non-visual tags, `<video>` elements, `<picture><source>` children,
+ * and blank/inaccessible nested `<iframe>` elements.
+ */
+function shouldCaptureNode(node: Node): boolean {
+  if (node.nodeType !== 1) {
+    return true;
+  }
+  const el = node as Element;
+  const tag = el.tagName?.toUpperCase();
+  if (EXCLUDED_CAPTURE_TAGS.has(tag)) {
+    return false;
+  }
+  // Strip `<source>` inside `<picture>` so the cloned `<picture>` uses the
+  // Base64-inlined `<img>` (`image.currentSrc`) rather than an external
+  // `srcset` URL that is blocked inside isolated SVG images.
+  if (
+    tag === 'SOURCE' &&
+    el.parentElement?.tagName?.toUpperCase() === 'PICTURE'
+  ) {
+    return false;
+  }
+  if (tag === 'IFRAME') {
+    const frameEl = el as HTMLIFrameElement;
+    // Skip `modern-screenshot`'s internal sandbox iframe if encountered.
+    if (frameEl.id?.startsWith('__SANDBOX__')) {
+      return false;
+    }
+    // Skip empty/blank nested iframes (`!src && !srcdoc`) to avoid recursively
+    // cloning accessible `about:blank` documents on heavy pages.
+    const srcAttr = frameEl.getAttribute('src')?.trim() || '';
+    const srcdocAttr = frameEl.getAttribute('srcdoc')?.trim() || '';
+    if ((!srcAttr || srcAttr === 'about:blank') && !srcdocAttr) {
+      return false;
+    }
+    try {
+      return Boolean(frameEl.contentDocument);
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
  * Serializes a `<svg><foreignObject>` tree to a `data:image/svg+xml` URL and
  * rasterizes it onto a `<canvas>` owned by the **parent** `document`.
  *
@@ -513,54 +770,39 @@ export async function capturePreviewUrlToCanvas(
       ? extractDomLayoutSnapshot(doc, vp.width, captureHeight)
       : undefined;
 
-    const svg = await domToForeignObjectSvg(docEl, {
-      width: vp.width,
-      height: captureHeight,
-      scale: 1,
-      timeout: ASSET_FETCH_TIMEOUT_MS,
-      // Revalidate asset fetches so cross-origin CDN images previously loaded
-      // via non-CORS `<img>` tags receive CORS headers instead of reusing an
-      // opaque cache entry under modern-screenshot's default `force-cache`.
-      fetch: {
-        requestInit: {
-          cache: 'no-cache',
+    // Replace `<video>` elements after DOM extraction and before invoking
+    // `modern-screenshot` so neither `waitUntilLoad()` nor `cloneVideo()` can
+    // hang on lazy/unloaded or `currentTime === 0` videos.
+    replaceVideosForCapture(doc, win, captureHeight);
+
+    const captureTimeoutMs = Math.max(DOM_CAPTURE_TIMEOUT_MS, timeoutMs);
+    const svg = await withTimeout(
+      domToForeignObjectSvg(docEl, {
+        width: vp.width,
+        height: captureHeight,
+        scale: 1,
+        timeout: ASSET_FETCH_TIMEOUT_MS,
+        // Revalidate asset fetches so cross-origin CDN images previously loaded
+        // via non-CORS `<img>` tags receive CORS headers instead of reusing an
+        // opaque cache entry under modern-screenshot's default `force-cache`.
+        fetch: {
+          requestInit: {
+            cache: 'no-cache',
+          },
         },
-      },
-      style: {
-        width: `${vp.width}px`,
-        height: `${captureHeight}px`,
-        inlineSize: `${vp.width}px`,
-        blockSize: `${captureHeight}px`,
-        overflow: 'visible',
-      },
-      onCloneEachNode: sanitizeClonedNodeForXml,
-      filter: (node) => {
-        if (node.nodeType === 1) {
-          const el = node as Element;
-          const tag = el.tagName?.toUpperCase();
-          if (EXCLUDED_CAPTURE_TAGS.has(tag)) {
-            return false;
-          }
-          // Strip `<source>` inside `<picture>` so the cloned `<picture>` uses
-          // the Base64-inlined `<img>` (`image.currentSrc`) rather than an
-          // external `srcset` URL that is blocked inside isolated SVG images.
-          if (
-            tag === 'SOURCE' &&
-            el.parentElement?.tagName?.toUpperCase() === 'PICTURE'
-          ) {
-            return false;
-          }
-          if (tag === 'IFRAME') {
-            try {
-              return Boolean((el as HTMLIFrameElement).contentDocument);
-            } catch {
-              return false;
-            }
-          }
-        }
-        return true;
-      },
-    });
+        style: {
+          width: `${vp.width}px`,
+          height: `${captureHeight}px`,
+          inlineSize: `${vp.width}px`,
+          blockSize: `${captureHeight}px`,
+          overflow: 'visible',
+        },
+        onCloneEachNode: sanitizeClonedNodeForXml,
+        filter: shouldCaptureNode,
+      }),
+      captureTimeoutMs,
+      `Timed out capturing preview DOM: ${options.url}`
+    );
 
     const canvas = await rasterizeForeignObjectSvgToParentCanvas(
       svg,
@@ -568,7 +810,10 @@ export async function capturePreviewUrlToCanvas(
       captureHeight
     );
 
-    const hasPreviewModeHeader = await headerPromise;
+    const hasPreviewModeHeader = await Promise.race([
+      headerPromise,
+      sleep(HEADER_CHECK_TIMEOUT_MS).then(() => false),
+    ]);
     return {
       canvas,
       width: canvas.width || vp.width,
