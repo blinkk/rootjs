@@ -13,15 +13,37 @@
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {FIRESTORE_RULES as RAW_FIRESTORE_RULES} from '../../packages/root-cms/shared/security-rules.ts';
+import esbuild from 'esbuild';
 
 const REPO_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../..'
 );
 
+/** Reads `FIRESTORE_RULES` from `packages/root-cms/shared/security-rules.ts`. */
+function loadFirestoreRules(): string {
+  const result = esbuild.buildSync({
+    entryPoints: [
+      path.join(REPO_DIR, 'packages/root-cms/shared/security-rules.ts'),
+    ],
+    bundle: true,
+    format: 'cjs',
+    platform: 'node',
+    write: false,
+  });
+  const mod = {exports: {} as {FIRESTORE_RULES?: string}};
+  new Function('exports', 'module', result.outputFiles[0].text)(
+    mod.exports,
+    mod
+  );
+  if (!mod.exports.FIRESTORE_RULES) {
+    throw new Error('failed to load FIRESTORE_RULES from security-rules.ts');
+  }
+  return mod.exports.FIRESTORE_RULES.trim();
+}
+
 /** The Firestore security rules applied by `root-cms init-firebase`. */
-const FIRESTORE_RULES = RAW_FIRESTORE_RULES.trim();
+const FIRESTORE_RULES = loadFirestoreRules();
 
 // Helpers for building field values.
 
@@ -134,6 +156,9 @@ export interface DocCopy {
 
 const c = (text: string) => `<code>${text}</code>`;
 const a = (href: string, text: string) => `<a href="${href}">${text}</a>`;
+const ANTIGRAVITY = a('https://antigravity.google/', 'Antigravity');
+const CLAUDE_CODE = a('https://claude.com/claude-code', 'Claude Code');
+const CODEX = a('https://openai.com/codex/', 'Codex');
 
 const ROUTES_TABLE = `<table class="routes-table">
 <thead>
@@ -244,12 +269,12 @@ const STARTER_TREE = `my-site/
 
 const GETTING_STARTED: DocCopy = {
   slug: 'index',
-  note: 'Lists theming the CMS and setting up email notifications among the things an agent can do with the installed skills.',
+  note: 'Updates the AI agents overview for Markdown proposals, harness directories, and the new AI harnesses page.',
   fields: {
     meta: {
       title: 'Getting started – Root.js',
       description:
-        'Create a Root.js project from the starter template, by hand or with an AI agent, connect the CMS to Google Cloud, and build pages from templates.',
+        'Create a Root.js project from the starter template by hand or with an AI agent, connect the CMS to Google Cloud, and build pages from templates.',
       category: 'start',
       navLabel: 'Getting started',
     },
@@ -258,11 +283,11 @@ const GETTING_STARTED: DocCopy = {
       sections: [
         section('overview', 'Overview', [
           p(
-            'Root.js is a web platform for building content-driven websites. It pairs a TypeScript web framework with a built-in CMS, so developers, writers and translators can work on the same site.'
+            'Root.js pairs a TypeScript web framework with a built-in CMS for content-driven websites, so developers, writers, and translators can work on the same site.'
           ),
           ul(
-            `<b>The framework</b> renders TSX on the server, either on demand (SSR) or ahead of time as static HTML (SSG). It's built on ${a('https://vite.dev/', 'Vite')}, and it ships no client-side JavaScript unless you add it.`,
-            `<b>The CMS</b> adds visual editing with live preview, localization, releases and publishing workflows. Content is stored in your own ${a('https://firebase.google.com/', 'Firebase')} project, and content models are defined in code.`
+            `<b>The framework</b> renders TSX on the server, either on demand (SSR) or ahead of time as static HTML (SSG). It's built on ${a('https://vite.dev/', 'Vite')} and doesn't ship client-side JavaScript unless you add it.`,
+            `<b>The CMS</b> adds visual editing with live preview, localization, releases, and publishing workflows. Content is stored in your own ${a('https://firebase.google.com/', 'Firebase')} project, and content models are defined in code.`
           ),
         ]),
         section(
@@ -282,7 +307,7 @@ const GETTING_STARTED: DocCopy = {
           'Set up with an AI agent',
           [
             p(
-              `The quickest way to a working site is to let a coding agent (such as ${a('https://claude.com/claude-code', 'Claude Code')}) run the steps on this page for you. Start it in the folder where you keep your projects and paste this prompt:`
+              `The quickest way to get a working site up is to let an AI coding harness (like ${ANTIGRAVITY}, ${CLAUDE_CODE}, or ${CODEX}) run the setup steps for you. Start it in the folder where you keep your projects and paste this prompt:`
             ),
           ],
           [
@@ -293,10 +318,10 @@ https://rootjs.dev/skills/root-cms-setup.md`
             ),
             copy(
               p(
-                `The agent asks a few questions up front: the folder name, whether to use a new or existing Google Cloud project, and a site id. It then creates the project, runs ${c('root-cms setup')} (after showing you a dry run), starts the dev server and installs the Root.js skills, so later sessions know how to work with your content.`
+                `The agent asks a few questions up front: the folder name, whether to use a new or existing Google Cloud project, and a site id. It then creates the project, runs ${c('root-cms setup')} (after showing you a dry run), starts the dev server, and installs the Root.js skills so later sessions know how to work with your content.`
               ),
               p(
-                `A few steps need you, because they happen in a browser or pick who pays: signing in with ${c('gcloud')}, choosing a billing account for a new project, and turning on Google sign-in in the Firebase console. The agent tells you when.`
+                `A few steps require your input because they happen in a browser or involve billing: signing in with ${c('gcloud')}, choosing a billing account for a new project, and turning on Google sign-in in the Firebase console. The agent will tell you when to step in.`
               ),
               p(
                 "If you'd rather do it yourself, the rest of this page covers the same steps."
@@ -320,7 +345,7 @@ https://rootjs.dev/skills/root-dev-setup.md`
             ),
             copy(
               p(
-                `The agent checks Node.js, pnpm and ${c('gcloud')}, asks you to sign in to Google Cloud, installs the dependencies, downloads the team's shared secrets into ${c('.env')}, checks that you can reach the CMS and starts the dev server. It doesn't change the project's Google Cloud setup; if you're missing access, it tells you what to ask for.`
+                `The agent checks Node.js, pnpm, and ${c('gcloud')}, asks you to sign in to Google Cloud, installs dependencies, pulls the team's shared secrets into ${c('.env')}, verifies that you can reach the CMS, and starts the dev server. It won't modify the project's Google Cloud setup; if you're missing access, it tells you what to ask for.`
               ),
               p('To do it yourself:')
             ),
@@ -355,7 +380,7 @@ pnpm dev`
             code('bash', 'pnpm create @blinkk/root my-site'),
             copy(
               p(
-                `It offers to install the dependencies and set up Google Cloud for the CMS right away. Say yes to run the setup wizard described ${a('#set-up-cms', 'below')}, or say no and run it later. Either way, start the dev server from the new folder:`
+                `The CLI offers to install dependencies and set up Google Cloud for the CMS right away. You can run the setup wizard now (see ${a('#set-up-cms', 'below')}) or skip it and run it later. Once scaffolding finishes, start the dev server from the new folder:`
               )
             ),
             code(
@@ -377,7 +402,7 @@ pnpm dev`
                 'Until the CMS is connected to Google Cloud, the home page shows the setup steps.'
               ),
               p(
-                `<b>Just the framework?</b> The ${a('https://github.com/blinkk/rootjs/tree/main/examples/minimal', 'minimal')} template is a plain Root.js project with a single "Hello, Root.js" page at ${c('routes/index.tsx')}, and no CMS. It's a good fit for static sites. To add the CMS to it later, install ${c('@blinkk/root-cms')} and ${c('firebase-admin')}, and add ${c('cmsPlugin()')} as described in ${a('/docs/cms/', 'CMS configuration')}:`
+                `<b>Just the framework?</b> The ${a('https://github.com/blinkk/rootjs/tree/main/examples/minimal', 'minimal')} template is a plain Root.js project with a single "Hello, Root.js" page at ${c('routes/index.tsx')} and no CMS. It's a good fit for static sites. To add the CMS later, install ${c('@blinkk/root-cms')} and ${c('firebase-admin')} and add ${c('cmsPlugin()')} as described in ${a('/docs/cms/', 'CMS configuration')}:`
               )
             ),
             code('bash', 'pnpm create @blinkk/root --template=minimal my-site'),
@@ -388,7 +413,7 @@ pnpm dev`
           'Connect the CMS to Google Cloud',
           [
             p(
-              `The CMS runs inside your site at ${c('/cms/')} and stores content in Firestore, in a Google Cloud project you own. The ${c('root-cms setup')} wizard sets up that project. If you said yes in ${c('create-root')}, it has already run; otherwise run it from your project:`
+              `The CMS runs inside your site at ${c('/cms/')} and stores content in Firestore in a Google Cloud project you own. The ${c('root-cms setup')} wizard configures that project for you. If you opted in during ${c('create-root')}, it has already run; otherwise run it from your project directory:`
             ),
           ],
           [
@@ -396,18 +421,18 @@ pnpm dev`
             copy(
               p('It asks for a new or existing project and a site id, then:'),
               ul(
-                `Signs you in with ${c('gcloud')}, if needed, and links a billing account.`,
+                `Signs you in with ${c('gcloud')} (if needed) and links a billing account.`,
                 "Adds Firebase, creates the Firestore database and storage bucket, and applies the CMS's security rules.",
-                'Makes you an ADMIN of the CMS.',
+                `Grants you the ${c('ADMIN')} role in the CMS.`,
                 'Creates a service account for the site to run as in production.',
                 `Stores a session secret in Secret Manager, and creates a ${c('.root.secrets.json')} manifest to commit (see ${a('#secrets', 'Share environment variables')}).`,
                 `Writes the site id and Firebase config into ${c('root.config.ts')}.`
               ),
               p(
-                'One step is manual, because Google has no API for it: the wizard asks you to turn on Google sign-in in the Firebase console, links you to the page, and checks that it worked.'
+                "One step is manual because Google doesn't expose an API for it: the wizard asks you to enable Google sign-in in the Firebase console, links you to the right page, and verifies once it's turned on."
               ),
               p(
-                `The site id keeps this site's content, uploads and secrets apart, so several sites can share one Google Cloud project. The wizard is safe to run again: it skips anything that's already set up, so if a step fails, fix it and re-run. Pass ${c('--dry-run')} to see what it would change first.`
+                `The site id namespaces this site's content, uploads, and secrets so multiple sites can share a single Google Cloud project. The wizard is idempotent and skips anything already configured, so if a step fails, you can fix it and re-run. Pass ${c('--dry-run')} to preview changes first.`
               ),
               p('<b>Create your home page</b>'),
               p(
@@ -424,7 +449,7 @@ pnpm dev`
           'Build pages from templates',
           [
             p(
-              `Each page in the starter is a list of modules. The ${c('Pages')} collection offers every template schema in the ${c('templates/')} folder with ${c('schema.glob()')}:`
+              `Each page in the starter is built from a list of modules. The ${c('Pages')} collection pulls in every template schema from ${c('templates/')} using ${c('schema.glob()')}:`
             ),
           ],
           [
@@ -488,7 +513,7 @@ pnpm exec root secrets sync`
           'Work with AI agents',
           [
             p(
-              "Root.js includes skills that teach AI coding agents, such as Claude Code, how to set up the CMS and how to read and edit your content from the command line. If an agent set up your project, they're already installed. Otherwise, install them into your project and commit them:"
+              `Root.js includes skills that teach AI coding harnesses — such as ${ANTIGRAVITY}, ${CLAUDE_CODE}, and ${CODEX} — how to set up the CMS and how to read, prototype, and edit your content from the command line. If an agent set up your project, they're already installed. Otherwise, install them into your project and commit them:`
             ),
           ],
           [
@@ -497,26 +522,474 @@ pnpm exec root secrets sync`
               p('With the skills installed, you can ask an agent to:'),
               ul(
                 'Look up or update content, e.g. "list the pages that don\'t have a meta description".',
-                `Propose content changes as a YAML file that your team reviews in a pull request, then applies with ${c('root-cms proposal.apply')}.`,
+                `Propose content changes as a Markdown diff file that your team reviews in a pull request, then applies with ${c('root-cms proposal.apply')}.`,
+                `Create and update design prototypes on ${c('/cms/prototypes')} from your local codebase, address reviewer comments, and turn approved mocks into components (see ${a('/docs/ai-harnesses/#prototypes', 'Design prototypes')}).`,
                 `Theme the CMS to match your brand (see ${a('/docs/cms/customization/#branding', 'Branding and themes')}).`,
-                `Set up a fresh clone of the project on a teammate's machine: tools, ${c('gcloud')} sign-in, shared secrets and CMS access (see ${a('#existing-project', 'Set up an existing project')}).`,
+                `Set up a fresh clone of the project on a teammate's machine: tools, ${c('gcloud')} sign-in, shared secrets, and CMS access (see ${a('#existing-project', 'Set up an existing project')}).`,
+                `Audit or configure cloud and harness permissions (see ${a('/docs/ai-harnesses/#permissions', 'Authentication, permissions, and guardrails')}).`,
                 `Set up email notifications, including the email service they're sent with (see ${a('/docs/cms/notifications/#email-delivery', 'Delivering email')}).`
               ),
               p(
-                `The skills install to an existing agent skills folder, such as ${c('.claude/skills')}, or to ${c('.agent/skills')} if there isn't one. Re-run the command with ${c('--force')} after upgrading ${c('@blinkk/root-cms')} to pick up new versions.`
+                `The skills install to any existing agent skills folder in your project (such as ${c('.agents/skills')}, ${c('.claude/skills')}, or ${c('.codex/skills')}), or to ${c('.agent/skills')} if there isn't one. Re-run the command with ${c('--force')} after upgrading ${c('@blinkk/root-cms')} to pick up new versions. See ${a('/docs/ai-harnesses/', 'AI harnesses')} for harness setup, every CLI workflow, and least-privilege permissions.`
               )
             ),
           ]
         ),
         section('next-steps', 'Next steps', [
           ul(
-            `${a('/docs/project-structure/', 'Project structure')}: where routes, components and content models live.`,
-            `${a('/docs/routes/', 'Routes')}: file-based routing, data fetching and SSR.`,
-            `${a('/docs/deployment/', 'Deployment')}: ship your site as static HTML or with a server.`,
-            `${a('/docs/cms/schemas/', 'Schemas')}: model your content.`,
+            `${a('/docs/ai-harnesses/', 'AI harnesses')}: set up ${ANTIGRAVITY}, ${CLAUDE_CODE}, or ${CODEX}, explore every CLI capability, and configure permissions.`,
+            `${a('/docs/project-structure/', 'Project structure')}: where routes, components, and content models live.`,
+            `${a('/docs/routes/', 'Routes')}: file-based routing, data fetching, and SSR.`,
+            `${a('/docs/deployment/', 'Deployment')}: deploy your site as static HTML or with a Node.js server.`,
+            `${a('/docs/cms/schemas/', 'Schemas')}: define your content models.`,
             `${a('/docs/cli/', 'CLI reference')} and ${a('/docs/api/', 'API reference')}.`
           ),
         ]),
+      ],
+    },
+  },
+};
+
+const HARNESS_DIRECTORIES_TABLE = `<table>
+<thead>
+<tr>
+<th>Harness</th>
+<th>Workspace skills</th>
+<th>Project instructions</th>
+<th>Command &amp; tool rules</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><b>${ANTIGRAVITY}</b></td>
+<td><code>.agents/skills/</code> or <code>.agent/skills/</code></td>
+<td><code>AGENTS.md</code> or <code>GEMINI.md</code></td>
+<td><code>.agents/rules/*.md</code></td>
+</tr>
+<tr>
+<td><b>${CLAUDE_CODE}</b></td>
+<td><code>.claude/skills/</code></td>
+<td><code>CLAUDE.md</code></td>
+<td><code>.claude/settings.json</code></td>
+</tr>
+<tr>
+<td><b>${CODEX}</b></td>
+<td><code>.agents/skills/</code> or <code>.codex/skills/</code></td>
+<td><code>AGENTS.md</code></td>
+<td>Approval policy &amp; <code>AGENTS.md</code></td>
+</tr>
+</tbody>
+</table>`;
+
+const BUNDLED_SKILLS_TABLE = `<table>
+<thead>
+<tr>
+<th>Skill</th>
+<th>What it teaches the harness</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>root-cms-setup</code></td>
+<td>Scaffold a new site with <code>create-root</code>, create or connect a Google Cloud project, dry-run and run <code>root-cms setup</code>, verify the CMS, and install skills.</td>
+</tr>
+<tr>
+<td><code>root-dev-setup</code></td>
+<td>Set up a cloned project on a developer's machine: check Node.js, pnpm and <code>gcloud</code>, verify sign-ins, sync <code>.env</code> via <code>root secrets</code>, check CMS access, and start <code>pnpm dev</code>.</td>
+</tr>
+<tr>
+<td><code>root-cms-cli</code></td>
+<td>Discover and call any <code>RootCMSClient</code> method with <code>root-cms client.methods</code> and <code>root-cms client.call</code>, upload assets, and sync data sources.</td>
+</tr>
+<tr>
+<td><code>root-cms-propose</code></td>
+<td>Read live drafts and schemas, then author reviewable Markdown change proposals in <code>cms-proposals/*.md</code> without touching the database.</td>
+</tr>
+<tr>
+<td><code>root-cms-apply</code></td>
+<td>Validate, diff, preview, and atomically apply change proposals to CMS drafts with <code>root-cms proposal.*</code>.</td>
+</tr>
+<tr>
+<td><code>root-cms-prototypes</code></td>
+<td>Create and update UX prototype boards for <code>/cms/prototypes</code> using local brand tokens and copy, read and resolve reviewer comments, and export frames.</td>
+</tr>
+<tr>
+<td><code>root-cms-theme</code></td>
+<td>Generate light and dark CMS UI themes from brand colors and fonts using <code>--cms-*</code> CSS custom properties, and check contrast before handing off.</td>
+</tr>
+<tr>
+<td><code>root-cms-email-setup</code></td>
+<td>Deploy the App Engine email delivery service, create its Firestore index and Cloud Scheduler job, and wire notification templates into <code>cmsPlugin()</code>.</td>
+</tr>
+<tr>
+<td><code>root-cms-permissions</code></td>
+<td>Diagnose local <code>gcloud</code>, ADC, Secret Manager, and CMS role issues, recommend least-privilege IAM roles per persona, and configure harness command guardrails.</td>
+</tr>
+<tr>
+<td><code>root-v4-upgrade</code></td>
+<td>Hosted at <a href="/skills/root-v4-upgrade.md"><code>/skills/root-v4-upgrade.md</code></a> (not installed into projects): snapshot pages, upgrade a v3 project to v4, and verify output diffs.</td>
+</tr>
+</tbody>
+</table>`;
+
+const AI_HARNESSES: DocCopy = {
+  slug: 'ai-harnesses',
+  note: 'New page: setting up Antigravity, Claude Code, and Codex with Root.js, full CLI capabilities for harnesses, change proposals, Design Prototypes, and IAM/harness permissions.',
+  fields: {
+    meta: {
+      title: 'AI harnesses – Root.js',
+      description:
+        'Set up AI coding harnesses like Antigravity, Claude Code, and Codex to build templates, manage CMS content, author change proposals, iterate on prototypes, and enforce least-privilege permissions.',
+      category: 'start',
+      navLabel: 'AI harnesses',
+    },
+    content: {
+      title: 'AI harnesses',
+      body: richtext(
+        p(
+          `AI coding harnesses such as ${ANTIGRAVITY}, ${CLAUDE_CODE}, and ${CODEX} can work across both halves of a Root.js site: the code in your repository (routes, templates, elements, and ${c('*.schema.ts')} content models) and the content in your CMS (drafts, releases, translations, assets, data sources, and design prototypes).`
+        ),
+        p(
+          `Root.js stays provider-agnostic. Everything a harness needs is exposed through portable ${c('SKILL.md')} files and machine-readable CLI commands on ${c('root')} and ${c('root-cms')}, with JSON output envelopes and PR-reviewed change proposals so automation never bypasses your publishing workflow.`
+        )
+      ),
+      sections: [
+        section(
+          'setup',
+          'Set up your harness',
+          [
+            p(
+              `From the directory containing ${c('root.config.ts')}, install the bundled skills into your repository and commit them so everyone on the project shares the same workflows:`
+            ),
+          ],
+          [
+            code(
+              'bash',
+              `
+# Auto-detects existing skills folders, or installs to .agent/skills
+pnpm exec root-cms skill.install
+
+# Refresh installed skills after upgrading @blinkk/root-cms
+pnpm exec root-cms skill.install --force`
+            ),
+            copy(
+              p(
+                `${c('skill.install')} checks your project root for any existing ${c('.&lt;dir&gt;/skills')} folder first. If none exists yet, it seeds ${c('skills/')} inside any detected harness folder (${c('.agents')}, ${c('.agent')}, ${c('.claude')}, or ${c('.codex')}), and falls back to ${c('.agent/skills')}. Pass an explicit path when your team standardizes on a specific directory, or when multiple harnesses use different folders:`
+              ),
+              html(HARNESS_DIRECTORIES_TABLE)
+            ),
+            code(
+              'bash',
+              `
+# Install into .agents/skills (discovered by Antigravity and Codex) and .claude/skills
+pnpm exec root-cms skill.install .agents/skills
+pnpm exec root-cms skill.install .claude/skills
+
+# Install a single skill
+pnpm exec root-cms skill.install --skill root-cms-propose`
+            ),
+            copy(
+              p(
+                `Before a project even exists on disk — for example, when scaffolding a brand-new site or onboarding a fresh machine — point your harness directly at the hosted skills on ${c('https://rootjs.dev/skills/&lt;name&gt;.md')} (listed in ${a('/llms.txt', c('llms.txt'))}).`
+              ),
+              p(
+                `<b>Project instructions (${c('AGENTS.md')}, ${c('CLAUDE.md')}, and ${c('ROOT.md')}).</b> Skills load on demand when a task matches them; put always-on project rules in ${c('AGENTS.md')} at the repository root. If teammates also use ${CLAUDE_CODE}, add a one-line ${c('CLAUDE.md')} containing ${c('@AGENTS.md')} so every harness reads one source of truth. For editorial voice and writing rules that both harnesses and CMS features should follow, add a ${c('ROOT.md')} file as well.`
+              )
+            ),
+            plain(
+              `
+# AGENTS.md
+
+- Run \`pnpm exec root-cms generate-types\` after editing any \`*.schema.ts\` file so \`root-cms.d.ts\` stays current.
+- Prefer CMS change proposals (\`cms-proposals/<id>.md\`, validated with \`pnpm exec root-cms proposal.check\`) over direct database writes unless explicitly asked to write drafts now.
+- Never publish or unpublish CMS docs, releases, or data sources unless explicitly instructed.
+- Never read, print, or commit \`.env\` or credential files. Use \`pnpm exec root secrets status\` to inspect managed secret names.
+- Never run interactive \`gcloud auth login\` or \`gcloud auth application-default login\` commands; ask the user to run them in their own terminal.`
+            ),
+          ]
+        ),
+        section('bundled-skills', 'Bundled skills', [
+          p(
+            `${c('@blinkk/root-cms')} ships nine installable skills (plus a hosted v4 upgrade skill). Every skill is also published at ${c('https://rootjs.dev/skills/&lt;skill-name&gt;.md')}:`
+          ),
+          html(BUNDLED_SKILLS_TABLE),
+        ]),
+        section(
+          'project-and-framework',
+          'Framework, diagnostics, and secrets',
+          [
+            p(
+              `Alongside CMS commands, ${c('create-root')} and ${c('root')} provide non-interactive flags and JSON modes so a harness can scaffold code, verify project health, and sync environment variables without hanging on prompts:`
+            ),
+            ul(
+              `<b>Scaffolding:</b> ${c('pnpm create @blinkk/root my-site --skip-gcp-setup')} creates the project without launching the interactive setup prompt, so the harness can run ${c('pnpm exec root-cms setup --project &lt;id&gt; --site-id &lt;site&gt; --yes --dry-run')} first and confirm the plan with you.`,
+              `<b>Code and type generation:</b> ${c('pnpm exec root codegen template Hero')} scaffolds boilerplate from ${c('codegen/')} templates, and ${c('pnpm exec root-cms generate-types')} regenerates ${c('root-cms.d.ts')} from ${c('*.schema.ts')}.`,
+              `<b>Startup checks and migrations:</b> ${c('pnpm exec root startup --json')} runs every registered framework and plugin health check in dry-run mode and emits a structured JSON report (for example, outdated Firebase security rules or storage bucket permission issues, each with a ${c('fixCommand')}). Pass ${c('--apply')} to run pending mutating tasks or ${c('--strict')} in CI.`,
+              `<b>Shared secrets:</b> ${c('pnpm exec root secrets status')} lists managed secret keys offline without exposing values; ${c('pnpm exec root secrets sync')} three-way merges Secret Manager values into ${c('.env')}; ${c('pnpm exec root secrets push --yes')} uploads ${c('.env')} non-interactively (refusing without ${c('--yes')} on a non-TTY); and ${c('root secrets set &lt;NAME&gt;')} reads the value from stdin so secrets never appear in command arguments or shell history.`
+            ),
+          ],
+          [
+            code(
+              'bash',
+              `
+# Run all registered startup health checks as machine-readable JSON
+pnpm exec root startup --json
+
+# Check which Secret Manager keys exist and whether .env is in sync (no network, no secret values printed)
+pnpm exec root secrets status`
+            ),
+          ]
+        ),
+        section(
+          'cms-cli',
+          'Programmatic CMS access (root-cms client.*)',
+          [
+            p(
+              `Rather than hardcoding one CLI subcommand per feature, ${c('root-cms')} reflects over the TypeScript declarations of ${a('/docs/api/root-cms/#blinkk-root-cms-core-rootcmsclient', c('RootCMSClient'))} so a harness can discover the live API surface and call any public method directly from the project root.`
+            ),
+          ],
+          [
+            code(
+              'bash',
+              `
+# 1. Discover every public method signature and its referenced option/return types
+pnpm exec root-cms client.methods --json --types
+
+# 2. Call any method with a JSON array of positional arguments
+pnpm exec root-cms client.call getDoc '["Pages", "index", {"mode": "draft"}]'
+pnpm exec root-cms client.call listDocs '["Pages", {"mode": "published", "limit": 20}]'
+
+# Pass "-" to stream large payloads over stdin
+cat payload.json | pnpm exec root-cms client.call saveDraftData -`
+            ),
+            copy(
+              p(
+                `Every ${c('client.call')} suppresses the CLI banner, routes internal ${c('console.log')} calls to ${c('stderr')}, and writes a single-line JSON envelope to ${c('stdout')} (${c('{"ok": true, "result": ...}')} with exit code ${c('0')}, or ${c('{"ok": false, "error": "..."}')} with exit code ${c('1')}). Firestore ${c('Timestamp')}, ${c('GeoPoint')}, and ${c('DocumentReference')} values round-trip in both arguments and results as ${c('{"_seconds", "_nanoseconds"}')}, ${c('{"_latitude", "_longitude"}')}, and ${c('{"_referencePath"}')}.`
+              ),
+              p('What a harness can inspect and manage through the CLI:'),
+              ul(
+                `<b>Documents and schemas:</b> ${c('getCollection')} returns the compiled field schema; ${c('getDoc')}, ${c('listDocs')}, ${c('listDocSlugs')}, and ${c('getDocsCount')} read content; ${c('saveDraftData')} and ${c('updateDraftData')} normalize and validate fields against the collection schema before writing; ${c('publishDocs')} and ${c('unpublishDocs')} manage live state (respecting ${c('sys.publishingLocked')} and archived status). For file-based workflows, ${c('docs.get')}, ${c('docs.set')}, ${c('docs.download')}, ${c('docs.upload')}, ${c('export')}, and ${c('import')} sync JSON directly with disk.`,
+                `<b>Assets:</b> ${c('pnpm exec root-cms assets.upload ./hero.png --folder marketing --alt "..."')} (or ${c('client.call uploadAsset')}) uploads files or whole folders to Cloud Storage, registers image serving URLs when ${c('gci')} is enabled, and automatically syncs replaced assets across every draft doc that references them. ${c('listAssets')} and ${c('findDocsUsingAsset')} trace usage.`,
+                `<b>Releases and translations:</b> ${c('listReleases')}, ${c('getRelease')}, and ${c('setRelease')} bundle docs and data sources into coordinated launches; ${c('loadTranslations')}, ${c('saveTranslations')}, and ${c('loadTranslationsForLocale')} read and update localized strings.`,
+                `<b>Data sources and dependency graph:</b> ${c('listDataSources')}, ${c('syncDataSource')}, ${c('getFromDataSource')}, and ${c('publishDataSource')} manage HTTP and Google Sheets feeds; ${c('getDependencyGraph')} and ${c('getDocDependencies')} trace cross-document and asset references.`,
+                `<b>UI crash reports and audit logs:</b> ${c('pnpm exec root-cms errors.list --json')} and ${c('pnpm exec root-cms errors.get &lt;id&gt; --json')} fetch source-mapped stack traces saved when the CMS UI hits an unhandled error, and ${c('client.call listActions')} queries the CMS activity log.`
+              )
+            ),
+          ]
+        ),
+        section(
+          'proposals',
+          'Reviewable change proposals',
+          [
+            p(
+              `When a human should review content changes before anything touches Firestore — bulk copy updates, SEO passes, translations, or edits prepared by someone with read-only database access — have the harness write a <b>change proposal</b> under ${c('cms-proposals/&lt;id&gt;.md')} instead of calling write methods.`
+            ),
+            p(
+              `Each change is a ${c('##')} heading (${c('Edit')}, ${c('Create')}, ${c('Duplicate … to …')}, ${c('Create release')}, ${c('Update release')}, or ${c('Translations')}), each field operation is a ${c('###')} heading (${c('Set')}, ${c('Insert into … at N')}, or ${c('Remove from … at N')} using dotted paths relative to ${c('fields')}), and changed values use ${c('diff text')} or ${c('diff yaml')} blocks so pull requests highlight exact line diffs:`
+            ),
+          ],
+          [
+            plain(
+              `
+# Refresh the homepage hero for Q3
+
+- **id:** \`2026-08-20-hero-refresh\`
+- **version:** 1
+
+## Edit \`Pages/index\`
+
+Tighten headline and point the primary CTA at the self-serve flow.
+
+### Set \`hero.title\`
+
+\`\`\`diff text
+-Welcome to Acme
++Build faster with Acme
+\`\`\`
+
+### Set \`hero.cta\`
+
+\`\`\`diff yaml
+ label: "Get started"
+-url: "/contact"
++url: "/start"
+\`\`\``
+            ),
+            code(
+              'bash',
+              `
+# Parse and format-check offline (no database access needed — ideal as a PR CI check)
+pnpm exec root-cms proposal.check cms-proposals/2026-08-20-hero-refresh.md
+
+# Resolve against live drafts and validate against collection schemas without writing
+pnpm exec root-cms proposal.diff cms-proposals/2026-08-20-hero-refresh.md
+
+# Apply atomically after merge (pass --verify-before to fail if live values drifted)
+pnpm exec root-cms proposal.apply cms-proposals/2026-08-20-hero-refresh.md`
+            ),
+            copy(
+              p(
+                'Applying a proposal writes <b>drafts only</b> (draft doc fields, release contents, and draft translations) and aborts without writing anything if even one operation fails validation. Publishing stays a deliberate step in the CMS.'
+              ),
+              p(
+                `To render a running site with an unapplied proposal overlaid on reads — without writing to Firestore — pass the parsed proposal to ${c('RootCMSClient')}:`
+              )
+            ),
+            code(
+              'ts',
+              `
+import fs from 'node:fs';
+import {RootCMSClient, parseProposalFile} from '@blinkk/root-cms/core';
+
+const parsed = parseProposalFile(
+  fs.readFileSync('cms-proposals/2026-08-20-hero-refresh.md', 'utf8'),
+  'cms-proposals/2026-08-20-hero-refresh.md'
+);
+if (parsed.ok) {
+  const client = new RootCMSClient(rootConfig, {proposal: parsed.proposal});
+  // getDoc(), listDocs(), and batch reads now overlay the proposed edits.
+}`
+            ),
+          ]
+        ),
+        section(
+          'prototypes',
+          'Design prototypes',
+          [
+            p(
+              `The ${c('root-cms prototypes.*')} commands connect local harnesses to the infinite-canvas prototyping workspace at ${c('/cms/prototypes')}. A harness can read ${c('styles/')}, ${c('templates/')}, and live CMS docs on disk, push desktop and mobile variant frames segmented with ${c('&lt;!-- @block ... --&gt;')} comments, pull and resolve stakeholder comment threads, and turn approved frames into production ${c('templates/&lt;Name&gt;/')} components:`
+            ),
+          ],
+          [
+            code(
+              'bash',
+              `
+# Create or update a board (extracts default brand theme tokens from styles/)
+pnpm exec root-cms prototypes.create pricing-refresh --title "Pricing refresh" --upsert
+
+# Push a frame segmented with <!-- @block key="hero" component="Hero" proposed="true" --> markers
+pnpm exec root-cms prototypes.frame.set pricing-refresh variant-a ./variant-a.html \\
+  --title "Variant A · Editorial" --width 1440
+
+# Pull open reviewer comments as JSON, export frames locally, and resolve addressed threads
+pnpm exec root-cms prototypes.comments pricing-refresh --json
+pnpm exec root-cms prototypes.get pricing-refresh ./tmp/pricing-refresh
+pnpm exec root-cms prototypes.comments pricing-refresh --resolve thread-123`
+            ),
+            copy(
+              p(
+                `Frames run in a sandboxed Tailwind v4 preview: ${c('&lt;script&gt;')}, ${c('&lt;iframe&gt;')}, inline event handlers, and external ${c('&lt;img&gt;')} hosts outside your project's own CMS asset bucket and ${c('lh3.googleusercontent.com')} are stripped automatically on save.`
+              )
+            ),
+          ]
+        ),
+        section(
+          'permissions',
+          'Authentication, permissions, and guardrails',
+          [
+            p(
+              'Understanding how permissions work in a harness requires distinguishing the <b>browser CMS</b> from the <b>local CLI</b>:'
+            ),
+            ul(
+              `<b>Browser CMS UI (Firestore &amp; Storage security rules):</b> editors sign in with Firebase Auth, and the database itself enforces ${c('ADMIN')}, ${c('EDITOR')}, ${c('CONTRIBUTOR')}, and ${c('VIEWER')} from ${c('Projects/&lt;site-id&gt;.roles')} (see ${a('/docs/cms/#security-rules', 'Security rules and roles')}).`,
+              `<b>CLI and local dev server (Google Cloud IAM):</b> ${c('root-cms')} and ${c('root dev')} connect with ${c('firebase-admin')} using Application Default Credentials (ADC). Because ${c('firebase-admin')} is a server SDK, it authenticates through <b>Google Cloud IAM</b> rather than Firestore security rules. Cloud IAM decides whether a harness can read or write Firestore, Cloud Storage, and Secret Manager, while the active ${c('gcloud')} account (or ${c('ROOT_CMS_USER')}) sets the email recorded in ${c('sys.modifiedBy')}, ${c('sys.publishedBy')}, and ${c('ActionLogs')}.`
+            ),
+            p(
+              '<b>1. Local sign-in.</b> Developers need two local sign-ins with the <b>same Google account</b>, plus a quota project on ADC so Firestore accepts user credentials. Harnesses must ask the user to run login commands in their own terminal rather than running them in a non-interactive shell:'
+            ),
+          ],
+          [
+            code(
+              'bash',
+              `
+# Used by root secrets and to attribute CLI writes in CMS action logs
+gcloud auth login
+
+# Used by root dev and root-cms to reach Firestore and Cloud Storage
+gcloud auth application-default login
+gcloud auth application-default set-quota-project my-project-id
+
+# Verify IAM access and look up the account's CMS UI role
+pnpm exec root-cms client.call getUserRole '["you@example.com"]'`
+            ),
+            copy(
+              p(
+                `If a harness needs to run ${c('syncDataSource')} for Google Sheets locally, enable ${c('sheets.googleapis.com')} on the project, share the sheet with the user's email, and include the Sheets read-only scope when logging in to ADC:`
+              )
+            ),
+            code(
+              'bash',
+              'gcloud auth application-default login --scopes="https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/spreadsheets.readonly"'
+            ),
+            copy(
+              p(
+                '<b>2. Least-privilege Google Cloud IAM by persona.</b> Grant each person or automation only the Cloud IAM roles their workflow needs:'
+              ),
+              ul(
+                `<b>Propose-only harness users (writers, PMs, designers, PR bots):</b> grant ${c('roles/datastore.viewer')} (and ${c('roles/storage.objectViewer')} if reading bucket objects). Their harness can read live docs and schemas and run ${c('proposal.check')} and ${c('proposal.diff')}, while Cloud IAM physically rejects ${c('saveDraftData')}, ${c('publishDocs')}, and ${c('proposal.apply')}. Changes land via pull requests reviewed and applied by a developer or CI job.`,
+                `<b>Developers:</b> grant ${c('roles/datastore.user')}, ${c('roles/storage.objectUser')}, and ${c('roles/secretmanager.secretAccessor')} scoped with an IAM condition to ${c('resource.name.startsWith("projects/&lt;project-number&gt;/secrets/&lt;site-id&gt;-")')}, plus a CMS role under <b>Settings</b> for browser sign-in.`,
+                `<b>Production servers and CI:</b> run as the site's dedicated service account (${c('root-&lt;site-id&gt;@&lt;project&gt;.iam.gserviceaccount.com')}) with the ${c('rootCmsServer')} custom role created by ${c('root-cms setup')}, rather than personal credentials or broad ${c('Editor')} / ${c('Owner')} keys.`
+              ),
+              p(
+                `<b>Multi-site isolation.</b> Cloud IAM applies to an entire Firestore database and Storage bucket — it cannot be scoped to ${c('Projects/&lt;site-id&gt;')}. When multiple sites share one Google Cloud project (see ${a('/docs/cms/multi-site/', 'Multi-site')}), anyone with ${c('roles/datastore.user')} or ${c('roles/datastore.viewer')} can reach every site in that database from ${c('root-cms')}. Put sites that require hard isolation between harness users in separate Google Cloud projects or separate named Firestore databases (${c('firebaseConfig.databaseId')}).`
+              ),
+              p(
+                `<b>3. Harness command permissions.</b> Even when a developer holds write IAM, configure the harness itself so read-only discovery runs smoothly, mutating commands ask for confirmation, and ${c('.env')} stays off-limits. For example, in ${CLAUDE_CODE}'s ${c('.claude/settings.json')} (commit to share with the team):`
+              )
+            ),
+            code(
+              'json',
+              `
+// @/.claude/settings.json
+
+{
+  "permissions": {
+    "allow": [
+      "Bash(pnpm exec root-cms client.methods*)",
+      "Bash(pnpm exec root-cms proposal.check*)",
+      "Bash(pnpm exec root-cms proposal.diff*)",
+      "Bash(pnpm exec root-cms docs.get*)",
+      "Bash(pnpm exec root-cms prototypes.list*)",
+      "Bash(pnpm exec root-cms prototypes.comments*)",
+      "Bash(pnpm exec root-cms errors.list*)",
+      "Bash(pnpm exec root-cms errors.get*)",
+      "Bash(pnpm exec root-cms generate-types*)",
+      "Bash(pnpm exec root startup --json*)",
+      "Bash(pnpm exec root secrets status*)"
+    ],
+    "ask": [
+      "Bash(pnpm exec root-cms client.call*)",
+      "Bash(pnpm exec root-cms proposal.apply*)",
+      "Bash(pnpm exec root-cms docs.set*)",
+      "Bash(pnpm exec root-cms docs.upload*)",
+      "Bash(pnpm exec root-cms assets.upload*)",
+      "Bash(pnpm exec root-cms import*)",
+      "Bash(pnpm exec root secrets push*)",
+      "Bash(pnpm exec root secrets set*)",
+      "Bash(pnpm exec root secrets rm*)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)"
+    ]
+  }
+}`
+            ),
+            copy(
+              p(
+                `In ${ANTIGRAVITY} and ${CODEX}, encode the same boundaries in ${c('AGENTS.md')} (and ${c('.agents/rules/*.md')} in ${ANTIGRAVITY}), and keep shell execution in supervised approval mode whenever working against a production Firestore project.`
+              ),
+              p(
+                'To have an agent audit your current credentials, check IAM and CMS access, or generate the exact commands to ask a project admin for access, run the permissions skill:'
+              )
+            ),
+            plain(
+              `
+Audit my Root.js permissions and harness setup. Follow the instructions at
+https://rootjs.dev/skills/root-cms-permissions.md`
+            ),
+          ]
+        ),
       ],
     },
   },
@@ -1531,7 +2004,7 @@ const PODS: DocCopy = {
       title: 'Pods',
       body: richtext(
         p(
-          `A pod is a small Root.js site that a plugin merges into yours: a folder of routes, custom elements, bundles and CMS collections, laid out like a project's own. Pods are how a plugin ships pages and content models, e.g. a tool that opens in the CMS sidebar, or a set of collections that several sites share, without copying files into each project.`
+          "A pod is a small Root.js site that a plugin merges into yours: a folder of routes, custom elements, bundles and CMS collections, laid out like a project's own. Pods are how a plugin ships pages and content models, e.g. a tool that opens in the CMS sidebar, or a set of collections that several sites share, without copying files into each project."
         )
       ),
       sections: [
@@ -1585,7 +2058,7 @@ export default defineConfig({
                 `${c('pod')} can also be a list of pods, or a function that receives ${c('{rootConfig}')} and returns one (or a promise of one), for a pod that depends on the site's config. Wrap a standalone pod in ${c('definePod()')} to type-check it. Every directory is optional, and the fields are listed under ${c('Pod')} in the ${a('/docs/api/root/#blinkk-root-pod', 'API reference')}.`
               ),
               p(
-                `The dev server watches the pod's directories, so adding or deleting a file reloads the page the same as it does in your own project.`
+                "The dev server watches the pod's directories, so adding or deleting a file reloads the page the same as it does in your own project."
               )
             ),
           ]
@@ -3193,7 +3666,7 @@ cmsPlugin({
                 `To write a theme, copy ${c('packages/root-cms/ui/styles/theme.css')} from the Root.js repo and change its values. Its ${c('--cms-*')} custom properties are kept stable across releases. Rules that target the CMS's class names work, but may break with any release.`
               ),
               p(
-                `Or have a coding agent write one from your brand's colors, a logo or a link to your site. Paste this prompt in your project:`
+                "Or have a coding agent write one from your brand's colors, a logo or a link to your site. Paste this prompt in your project:"
               )
             ),
             plain(
@@ -4350,6 +4823,7 @@ pnpm exec root start --host=0.0.0.0`
 /** Every doc with refreshed copy, in sidebar order. */
 export const DOCS_COPY: DocCopy[] = [
   GETTING_STARTED,
+  AI_HARNESSES,
   PROJECT_STRUCTURE,
   DEPLOYMENT,
   ROUTES,
