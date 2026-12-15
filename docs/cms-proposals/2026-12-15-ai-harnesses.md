@@ -445,7 +445,7 @@ Updates the AI agents overview for Markdown proposals, harness directories, and 
 +                - content: "Propose content changes as a Markdown diff file that your team reviews in a pull request, then applies with <code>root-cms proposal.apply</code>."
                    items: []
 -                - content: "Create and update design prototypes on <code>/cms/prototypes</code> from your local codebase, address reviewer comments, and turn approved mocks into components (see <a href=\"/docs/cms/#prototypes\">Design prototypes</a>)."
-+                - content: "Create and update design prototypes on <code>/cms/prototypes</code> from your local codebase, address reviewer comments, and turn approved mocks into components (see <a href=\"/docs/ai-harnesses/#prototypes\">Design Prototypes</a>)."
++                - content: "Create and update design prototypes on <code>/cms/prototypes</code> from your local codebase, address reviewer comments, and turn approved mocks into components (see <a href=\"/docs/ai-harnesses/#prototypes\">Design prototypes</a>)."
                    items: []
                  - content: "Theme the CMS to match your brand (see <a href=\"/docs/cms/customization/#branding\">Branding and themes</a>)."
                    items: []
@@ -505,7 +505,7 @@ content:
     blocks:
       - type: "paragraph"
         data:
-          text: "AI coding harnesses such as <a href=\"https://antigravity.google/\">Antigravity</a>, <a href=\"https://claude.com/claude-code\">Claude Code</a>, and <a href=\"https://openai.com/codex/\">Codex</a> can work across both halves of a Root.js site: the code in your repository (routes, templates, elements, and <code>*.schema.ts</code> content models) and the content in your CMS (drafts, releases, translations, assets, data sources, and Design Prototypes)."
+          text: "AI coding harnesses such as <a href=\"https://antigravity.google/\">Antigravity</a>, <a href=\"https://claude.com/claude-code\">Claude Code</a>, and <a href=\"https://openai.com/codex/\">Codex</a> can work across both halves of a Root.js site: the code in your repository (routes, templates, elements, and <code>*.schema.ts</code> content models) and the content in your CMS (drafts, releases, translations, assets, data sources, and design prototypes)."
       - type: "paragraph"
         data:
           text: "Root.js stays provider-agnostic. Everything a harness needs is exposed through portable <code>SKILL.md</code> files and machine-readable CLI commands on <code>root</code> and <code>root-cms</code>, with JSON output envelopes and PR-reviewed change proposals so automation never bypasses your publishing workflow."
@@ -815,7 +815,7 @@ content:
               // getDoc(), listDocs(), and batch reads now overlay the proposed edits.
             }
     - id: "prototypes"
-      title: "Design Prototypes"
+      title: "Design prototypes"
       body:
         blocks:
           - type: "paragraph"

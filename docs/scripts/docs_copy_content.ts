@@ -523,7 +523,7 @@ pnpm exec root secrets sync`
               ul(
                 'Look up or update content, e.g. "list the pages that don\'t have a meta description".',
                 `Propose content changes as a Markdown diff file that your team reviews in a pull request, then applies with ${c('root-cms proposal.apply')}.`,
-                `Create and update design prototypes on ${c('/cms/prototypes')} from your local codebase, address reviewer comments, and turn approved mocks into components (see ${a('/docs/ai-harnesses/#prototypes', 'Design Prototypes')}).`,
+                `Create and update design prototypes on ${c('/cms/prototypes')} from your local codebase, address reviewer comments, and turn approved mocks into components (see ${a('/docs/ai-harnesses/#prototypes', 'Design prototypes')}).`,
                 `Theme the CMS to match your brand (see ${a('/docs/cms/customization/#branding', 'Branding and themes')}).`,
                 `Set up a fresh clone of the project on a teammate's machine: tools, ${c('gcloud')} sign-in, shared secrets, and CMS access (see ${a('#existing-project', 'Set up an existing project')}).`,
                 `Audit or configure cloud and harness permissions (see ${a('/docs/ai-harnesses/#permissions', 'Authentication, permissions, and guardrails')}).`,
@@ -647,7 +647,7 @@ const AI_HARNESSES: DocCopy = {
       title: 'AI harnesses',
       body: richtext(
         p(
-          `AI coding harnesses such as ${ANTIGRAVITY}, ${CLAUDE_CODE}, and ${CODEX} can work across both halves of a Root.js site: the code in your repository (routes, templates, elements, and ${c('*.schema.ts')} content models) and the content in your CMS (drafts, releases, translations, assets, data sources, and Design Prototypes).`
+          `AI coding harnesses such as ${ANTIGRAVITY}, ${CLAUDE_CODE}, and ${CODEX} can work across both halves of a Root.js site: the code in your repository (routes, templates, elements, and ${c('*.schema.ts')} content models) and the content in your CMS (drafts, releases, translations, assets, data sources, and design prototypes).`
         ),
         p(
           `Root.js stays provider-agnostic. Everything a harness needs is exposed through portable ${c('SKILL.md')} files and machine-readable CLI commands on ${c('root')} and ${c('root-cms')}, with JSON output envelopes and PR-reviewed change proposals so automation never bypasses your publishing workflow.`
@@ -854,7 +854,7 @@ if (parsed.ok) {
         ),
         section(
           'prototypes',
-          'Design Prototypes',
+          'Design prototypes',
           [
             p(
               `The ${c('root-cms prototypes.*')} commands connect local harnesses to the infinite-canvas prototyping workspace at ${c('/cms/prototypes')}. A harness can read ${c('styles/')}, ${c('templates/')}, and live CMS docs on disk, push desktop and mobile variant frames segmented with ${c('&lt;!-- @block ... --&gt;')} comments, pull and resolve stakeholder comment threads, and turn approved frames into production ${c('templates/&lt;Name&gt;/')} components:`
