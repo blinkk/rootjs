@@ -6,8 +6,13 @@ Root.js is published to npm as `@blinkk/root` (the framework) and `@blinkk/root-
 
 ## Agent skills
 
-- [Set up a Root.js site with the CMS](https://rootjs.dev/skills/root-cms-setup.md): Step-by-step instructions for an AI coding agent to scaffold a site, run `root-cms setup`, and hand off. Other skills, for reading and editing CMS content, are installed into a project with `root-cms skill.install`.
+- [Set up a Root.js site with the CMS](https://rootjs.dev/skills/root-cms-setup.md): Step-by-step instructions for an AI coding agent to scaffold a site, run `root-cms setup`, and hand off. Install all bundled skills into a project with `root-cms skill.install`.
 - [Set up a cloned Root.js project](https://rootjs.dev/skills/root-dev-setup.md): Instructions for an AI coding agent to get an existing project running on a new machine: check Node.js, pnpm and gcloud, sign in to Google Cloud, sync shared secrets, check CMS access, and start the dev server.
+- [Root.js CMS CLI](https://rootjs.dev/skills/root-cms-cli.md): Discover and call `RootCMSClient` methods from the command line (`root-cms client.methods` and `root-cms client.call`), upload assets, and sync data sources.
+- [Propose Root.js CMS changes](https://rootjs.dev/skills/root-cms-propose.md): Author reviewable Markdown change proposals (`cms-proposals/*.md`) for docs, releases, and translations without writing directly to Firestore.
+- [Apply Root.js CMS change proposals](https://rootjs.dev/skills/root-cms-apply.md): Validate, diff, preview, and atomically apply CMS change proposals to drafts (`root-cms proposal.*`).
+- [Root.js CMS UX Prototypes](https://rootjs.dev/skills/root-cms-prototypes.md): Create and iterate on UX prototype boards (`/cms/prototypes`) from local codebase tokens and copy, inspect reviewer comments, and export frames (`root-cms prototypes.*`).
+- [Permissions and harness guardrails](https://rootjs.dev/skills/root-cms-permissions.md): Audit and configure Google Cloud IAM, Application Default Credentials, CMS roles, Secret Manager access, and command guardrails for Antigravity, Claude Code, and Codex.
 - [Theme the CMS](https://rootjs.dev/skills/root-cms-theme.md): Instructions for an AI coding agent to write a theme for the CMS UI from a brand's colors, fonts and density, check its contrast, and register it in `cmsPlugin({themes})` or hand over CSS to paste under Settings → Theme.
 - [Upgrade a Root.js project to v4](https://rootjs.dev/skills/root-v4-upgrade.md): Instructions for an AI coding agent to upgrade a v3 project: snapshot the site, update the packages, modernize CMS routes, secrets and data fetching, then compare the site before and after.
 - [Set up CMS email notifications](https://rootjs.dev/skills/root-cms-email-setup.md): Instructions for an AI coding agent to deploy the Root.js email service to App Engine in the site's Google Cloud project, schedule it, and add release, publish, publishing-lock and comment emails to `cmsPlugin({notifications})`.
@@ -15,6 +20,7 @@ Root.js is published to npm as `@blinkk/root` (the framework) and `@blinkk/root-
 ## Docs
 
 - [Getting started](https://rootjs.dev/docs/): Create a Root.js project, by hand or with an AI agent, connect the CMS to Google Cloud, and build pages from templates.
+- [AI harnesses](https://rootjs.dev/docs/ai-harnesses/): Set up Antigravity, Claude Code, and Codex with Root.js, use the full CLI and proposal workflow, iterate on Design Prototypes, and configure least-privilege permissions.
 - [Project structure](https://rootjs.dev/docs/project-structure/): The files and folders in a typical Root.js project, and what each one does.
 - [Deployment](https://rootjs.dev/docs/deployment/): Deploy a Root.js site to production as static HTML, or with a server on App Engine or Firebase Hosting.
 - [Routes](https://rootjs.dev/docs/routes/): How file-based routing works in Root.js, and how routes fetch data for SSG and SSR.
@@ -41,6 +47,8 @@ Root.js is published to npm as `@blinkk/root` (the framework) and `@blinkk/root-
 - [Publishing, scheduling, and releases](https://rootjs.dev/guides/publishing/): Scheduling, releases, publishing checks, and version history.
 - [Localization and translation](https://rootjs.dev/guides/localization/): AI translation, vendor integrations, and tracking what's untranslated across locales.
 - [Root AI](https://rootjs.dev/guides/root-ai/): An AI assistant in the CMS that drafts, translates, and organizes content, and never publishes on its own.
+- [Design Prototypes](https://rootjs.dev/guides/design-prototypes/): Design and iterate on new pages and components with Root AI or external harnesses, gather team feedback, and convert approved mocks into production components.
+- [AI harnesses](https://rootjs.dev/guides/ai-harnesses/): Connect agent harnesses like Antigravity, Claude Code, and Codex to your site with portable skills, reviewable change proposals, and clear permission guardrails.
 - [Assets and data](https://rootjs.dev/guides/assets-and-data/): Images from Figma and Google Drive, and data from spreadsheets and APIs, kept in sync with the site.
 - [Collaboration and review](https://rootjs.dev/guides/collaboration/): Field-level comments, live presence, and reviewing changes together in the CMS.
 - [Roles, permissions, and governance](https://rootjs.dev/guides/governance/): Roles, permission groups, publishing locks, and an activity log of every change.

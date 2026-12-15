@@ -34,6 +34,15 @@ describe('detectSkillsDirs', () => {
     expect(detectSkillsDirs(root)).toEqual([path.join(root, '.claude/skills')]);
   });
 
+  it('seeds skills/ for .agents and .codex dirs when present', () => {
+    fs.mkdirSync(path.join(root, '.agents'), {recursive: true});
+    fs.mkdirSync(path.join(root, '.codex'), {recursive: true});
+    expect(detectSkillsDirs(root)).toEqual([
+      path.join(root, '.agents/skills'),
+      path.join(root, '.codex/skills'),
+    ]);
+  });
+
   it('ignores non-agent dot dirs like .git', () => {
     fs.mkdirSync(path.join(root, '.git'), {recursive: true});
     expect(detectSkillsDirs(root)).toEqual([path.join(root, '.agent/skills')]);

@@ -340,23 +340,27 @@ content can never leak into a `setRawDoc()` round-trip.
 ## Downloadable agent skill
 
 Ready-to-use skills that teach AI coding agents how to use these commands ship
-with the package: `root-cms-cli` (the `client.*` commands), `root-cms-propose`
-(authoring change proposals), `root-cms-apply` (reviewing and applying
-them), `root-cms-theme` (generating a theme for the CMS UI), and
-`root-cms-email-setup` (deploying the email service and setting up email
-notifications). Install them with:
+with the package: `root-cms-setup` (creating a new site and running `root-cms
+setup`), `root-dev-setup` (onboarding a cloned project on a developer's
+machine), `root-cms-cli` (the `client.*` commands), `root-cms-propose`
+(authoring change proposals), `root-cms-apply` (reviewing and applying them),
+`root-cms-prototypes` (iterating on Design Prototypes), `root-cms-theme`
+(generating a theme for the CMS UI), `root-cms-email-setup` (deploying the
+email service and setting up email notifications), and `root-cms-permissions`
+(auditing IAM, ADC, CMS roles, and harness command guardrails). Install them
+with:
 
 ```bash
 root-cms skill.install
 ```
 
 Root stays agnostic of any particular AI provider: the command auto-detects
-existing agent skills directories (e.g. `.claude/skills`, `.agent/skills`, or
-any `.*/skills` directory already in your project) and installs into them. If
-none is found, it installs to `.agent/skills`. Pass an explicit directory to
-override detection (e.g. `root-cms skill.install ./my-agent/skills`), or
-`--force` to overwrite an existing copy. Pass `--skill <name>` to install just
-one of them.
+existing agent skills directories (e.g. `.agents/skills`, `.claude/skills`,
+`.codex/skills`, `.agent/skills`, or any `.*/skills` directory already in your
+project) and installs into them. If none is found, it installs to
+`.agent/skills`. Pass an explicit directory to override detection (e.g.
+`root-cms skill.install ./my-agent/skills`), or `--force` to overwrite an
+existing copy. Pass `--skill <name>` to install just one of them.
 
 # Embedding the CMS (`@blinkk/root-cms/browser-client`)
 

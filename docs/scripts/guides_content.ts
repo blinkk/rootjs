@@ -553,7 +553,7 @@ export const GUIDES: GuideSource[] = [
         id: 'agents',
         title: 'Ready for AI agents',
         body: richtext(
-          'For teams using AI agents in their engineering workflow, Root.js includes a command-line tool and agent skills that let an agent propose content changes. Proposals are reviewed and tested like code changes before they are applied, so automation never bypasses review.'
+          `For teams using external AI agent harnesses such as Antigravity, Claude Code, and Codex, Root.js includes a command-line tool and portable agent skills that let a harness read content, update prototypes, and propose content changes for review. See ${guideLink('ai-harnesses', 'AI harnesses')}.`
         ),
       },
     ],
@@ -641,6 +641,93 @@ export const GUIDES: GuideSource[] = [
         question: 'How do approved prototypes become real pages?',
         answer:
           'Once your team signs off on a prototype, a developer can point an agent harness at the approved board to generate the matching Root.js components and schemas, review the code in a pull request, and ship it like any other site update.',
+      },
+    ],
+  },
+
+  {
+    slug: 'ai-harnesses',
+    title: 'AI harnesses',
+    description:
+      'Connect agent harnesses like Antigravity, Claude Code, and Codex to your Root.js site with portable skills, reviewable change proposals, and clear permission guardrails.',
+    eyebrow: 'AI harnesses',
+    heading: 'Bring your own AI agent harness, keep your publishing guardrails',
+    intro: richtext(
+      'More teams now build, audit, and update websites from AI agent harnesses such as Antigravity, Claude Code, and Codex. Because a Root.js site defines its templates, content schemas, and skills right in the project repository, a harness starts with full context on how your site is put together — without custom glue code or lock-in to a single AI tool.',
+      `External harnesses complement ${guideLink('root-ai', 'Root AI')}. Editors work with Root AI inside the browser, while developers, designers, and content leads can drive multi-page rewrites, prototype iterations, content audits, and site setup from the harness they already use every day.`
+    ),
+    heroImage: 'cms-doc-changes',
+    takeaways: [
+      'Works out of the box with Antigravity, Claude Code, Codex, and any skill-aware harness.',
+      'Bundled skills teach your harness how to set up sites, edit drafts, theme the CMS, and build prototypes.',
+      'Change proposals turn AI content edits into human-readable pull requests that only ever write drafts.',
+      'Read-only cloud permissions let non-developers inspect content and propose edits safely.',
+      'Every CLI change is attributed to a user in the CMS activity log and version history.',
+    ],
+    sections: [
+      {
+        id: 'one-site-any-harness',
+        title: 'One set of skills across Antigravity, Claude Code, and Codex',
+        body: richtext(
+          'Root.js ships a library of ready-made skills that teach an agent harness how your site works: how to set up a new project or onboard a teammate’s machine, inspect schemas and content, author change proposals, iterate on prototypes, theme the CMS to match your brand, and configure email notifications.',
+          'Skills are plain Markdown files committed to your repository, so everyone on the team shares the same workflows and project conventions regardless of whether they open the project in Antigravity, Claude Code, or Codex.'
+        ),
+      },
+      {
+        id: 'change-proposals',
+        title: 'Review AI content edits like pull requests',
+        body: richtext(
+          'Giving an AI tool direct write access to a production database makes most content and legal teams uneasy — for good reason. Root.js solves this with <b>change proposals</b>: instead of editing the database directly, a harness writes a readable diff file showing every doc, field, release, or translation it wants to change, before and after.',
+          `Your team reviews the proposal in a standard pull request, validates it automatically against your content schemas in continuous integration, and previews how the site looks with the proposed changes overlaid. Even when a proposal is applied, it writes <b>drafts only</b> — it never publishes, schedules, or deletes content. Publishing still goes through your normal editors and ${guideLink('publishing', 'publishing checks')}.`
+        ),
+      },
+      {
+        id: 'code-content-and-prototypes',
+        title: 'Bridge code, content, and design in one loop',
+        body: richtext(
+          'Because a harness sees both your codebase and your CMS content, it can handle work that normally spans three separate tools:',
+          bullets(
+            '<b>Content audits and bulk updates:</b> check every landing page for missing SEO descriptions, outdated pricing, or untranslated strings, and draft a single proposal to fix them.',
+            `<b>Design Prototypes:</b> create side-by-side desktop and mobile concepts grounded in your real brand tokens and copy, read stakeholder comments from the CMS canvas, and convert approved mocks into production components. See ${guideLink('design-prototypes', 'Design Prototypes')}.`,
+            '<b>New sections and templates:</b> add a new page module in code, generate its TypeScript types, populate a draft page that uses it, and upload supporting images to the asset library.'
+          )
+        ),
+        image: 'cms-design-prototypes',
+        caption:
+          'Iterating on desktop and mobile page concepts that sync between local agent harnesses and the CMS artboard.',
+      },
+      {
+        id: 'permissions-and-auditability',
+        title: 'Clear permissions and a complete audit trail',
+        body: richtext(
+          'Not everyone using a harness needs database write access. Content strategists, copywriters, product managers, and agency partners can be given read-only cloud access: their harness can read live pages and schemas to draft accurate change proposals, while the cloud project itself blocks any direct writes until a developer or automated pipeline applies the approved proposal.',
+          `When a developer or pipeline does write drafts, upload assets, or publish through the command line, Root.js records who ran the command in the CMS ${guideLink('governance', 'activity log')} and version history, alongside edits made in the browser. For setup instructions, command references, and IAM recommendations, see the <a href="/docs/ai-harnesses/">AI harnesses developer docs</a>.`
+        ),
+        image: 'cms-action-logs',
+        caption:
+          'Saves, asset updates, and publishes from the command line appear in the activity log alongside browser edits.',
+      },
+    ],
+    faq: [
+      {
+        question: 'Which AI harnesses work with Root.js?',
+        answer:
+          'Root.js is provider- and harness-agnostic. Its bundled skills and CLI commands work with Antigravity, Claude Code, Codex, and any coding agent that can read Markdown skill files and run shell commands.',
+      },
+      {
+        question: 'How is an external harness different from Root AI?',
+        answer:
+          'Root AI lives inside the CMS browser interface so editors can chat with, draft, and translate content without installing developer tools. External harnesses run alongside your site’s source code, making them ideal for building templates, running large cross-site audits, authoring PR-reviewed change proposals, and turning prototypes into code.',
+      },
+      {
+        question: 'Can a harness accidentally publish unreviewed changes?',
+        answer:
+          'With the proposal workflow, a harness only writes a Markdown file in your repo — and applying an approved proposal only ever updates drafts, never live pages. Teams can also grant harness users read-only cloud permissions and configure harness command rules so mutating commands require explicit approval.',
+      },
+      {
+        question: 'Can non-developers use a harness safely?',
+        answer:
+          'Yes. Give them read-only access to the database so their harness can inspect real pages and schemas and generate change proposals, then hand the proposal off in a pull request for review and application.',
       },
     ],
   },

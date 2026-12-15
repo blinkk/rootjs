@@ -18,6 +18,7 @@ export const SKILL_NAMES = [
   'root-cms-prototypes',
   'root-cms-theme',
   'root-cms-email-setup',
+  'root-cms-permissions',
 ] as const;
 
 /**
@@ -27,7 +28,7 @@ export const SKILL_NAMES = [
  * is only used to seed a sensible location when a provider's config dir exists
  * but doesn't have a `skills/` subdir yet.
  */
-const KNOWN_AGENT_DIRS = ['.claude', '.agent'];
+const KNOWN_AGENT_DIRS = ['.agents', '.agent', '.claude', '.codex'];
 
 /** Neutral, provider-agnostic fallback when nothing else is detected. */
 const DEFAULT_SKILLS_DIR = '.agent/skills';
