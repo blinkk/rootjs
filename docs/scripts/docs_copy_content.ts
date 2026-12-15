@@ -156,6 +156,9 @@ export interface DocCopy {
 
 const c = (text: string) => `<code>${text}</code>`;
 const a = (href: string, text: string) => `<a href="${href}">${text}</a>`;
+const ANTIGRAVITY = a('https://antigravity.google/', 'Antigravity');
+const CLAUDE_CODE = a('https://claude.com/claude-code', 'Claude Code');
+const CODEX = a('https://openai.com/codex/', 'Codex');
 
 const ROUTES_TABLE = `<table class="routes-table">
 <thead>
@@ -304,7 +307,7 @@ const GETTING_STARTED: DocCopy = {
           'Set up with an AI agent',
           [
             p(
-              `The quickest way to get a working site up is to let an AI coding harness (like Antigravity, ${a('https://claude.com/claude-code', 'Claude Code')}, or Codex) run the setup steps for you. Start it in the folder where you keep your projects and paste this prompt:`
+              `The quickest way to get a working site up is to let an AI coding harness (like ${ANTIGRAVITY}, ${CLAUDE_CODE}, or ${CODEX}) run the setup steps for you. Start it in the folder where you keep your projects and paste this prompt:`
             ),
           ],
           [
@@ -510,7 +513,7 @@ pnpm exec root secrets sync`
           'Work with AI agents',
           [
             p(
-              "Root.js includes skills that teach AI coding harnesses — such as Antigravity, Claude Code, and Codex — how to set up the CMS and how to read, prototype, and edit your content from the command line. If an agent set up your project, they're already installed. Otherwise, install them into your project and commit them:"
+              `Root.js includes skills that teach AI coding harnesses — such as ${ANTIGRAVITY}, ${CLAUDE_CODE}, and ${CODEX} — how to set up the CMS and how to read, prototype, and edit your content from the command line. If an agent set up your project, they're already installed. Otherwise, install them into your project and commit them:`
             ),
           ],
           [
@@ -534,7 +537,7 @@ pnpm exec root secrets sync`
         ),
         section('next-steps', 'Next steps', [
           ul(
-            `${a('/docs/ai-harnesses/', 'AI harnesses')}: set up Antigravity, Claude Code, or Codex, explore every CLI capability, and configure permissions.`,
+            `${a('/docs/ai-harnesses/', 'AI harnesses')}: set up ${ANTIGRAVITY}, ${CLAUDE_CODE}, or ${CODEX}, explore every CLI capability, and configure permissions.`,
             `${a('/docs/project-structure/', 'Project structure')}: where routes, components, and content models live.`,
             `${a('/docs/routes/', 'Routes')}: file-based routing, data fetching, and SSR.`,
             `${a('/docs/deployment/', 'Deployment')}: deploy your site as static HTML or with a Node.js server.`,
@@ -558,19 +561,19 @@ const HARNESS_DIRECTORIES_TABLE = `<table>
 </thead>
 <tbody>
 <tr>
-<td><b>Antigravity</b></td>
+<td><b>${ANTIGRAVITY}</b></td>
 <td><code>.agents/skills/</code> or <code>.agent/skills/</code></td>
 <td><code>AGENTS.md</code> or <code>GEMINI.md</code></td>
 <td><code>.agents/rules/*.md</code></td>
 </tr>
 <tr>
-<td><b>Claude Code</b></td>
+<td><b>${CLAUDE_CODE}</b></td>
 <td><code>.claude/skills/</code></td>
 <td><code>CLAUDE.md</code></td>
 <td><code>.claude/settings.json</code></td>
 </tr>
 <tr>
-<td><b>Codex</b></td>
+<td><b>${CODEX}</b></td>
 <td><code>.agents/skills/</code> or <code>.codex/skills/</code></td>
 <td><code>AGENTS.md</code></td>
 <td>Approval policy &amp; <code>AGENTS.md</code></td>
@@ -644,7 +647,7 @@ const AI_HARNESSES: DocCopy = {
       title: 'AI harnesses',
       body: richtext(
         p(
-          `AI coding harnesses such as Antigravity, ${a('https://claude.com/claude-code', 'Claude Code')}, and Codex can work across both halves of a Root.js site: the code in your repository (routes, templates, elements, and ${c('*.schema.ts')} content models) and the content in your CMS (drafts, releases, translations, assets, data sources, and Design Prototypes).`
+          `AI coding harnesses such as ${ANTIGRAVITY}, ${CLAUDE_CODE}, and ${CODEX} can work across both halves of a Root.js site: the code in your repository (routes, templates, elements, and ${c('*.schema.ts')} content models) and the content in your CMS (drafts, releases, translations, assets, data sources, and Design Prototypes).`
         ),
         p(
           `Root.js stays provider-agnostic. Everything a harness needs is exposed through portable ${c('SKILL.md')} files and machine-readable CLI commands on ${c('root')} and ${c('root-cms')}, with JSON output envelopes and PR-reviewed change proposals so automation never bypasses your publishing workflow.`
@@ -690,7 +693,7 @@ pnpm exec root-cms skill.install --skill root-cms-propose`
                 `Before a project even exists on disk — for example, when scaffolding a brand-new site or onboarding a fresh machine — point your harness directly at the hosted skills on ${c('https://rootjs.dev/skills/&lt;name&gt;.md')} (listed in ${a('/llms.txt', c('llms.txt'))}).`
               ),
               p(
-                `<b>Project instructions (${c('AGENTS.md')}, ${c('CLAUDE.md')}, and ${c('ROOT.md')}).</b> Skills load on demand when a task matches them; put always-on project rules in ${c('AGENTS.md')} at the repository root. If teammates also use Claude Code, add a one-line ${c('CLAUDE.md')} containing ${c('@AGENTS.md')} so every harness reads one source of truth. For editorial voice and writing rules that both harnesses and CMS features should follow, add a ${c('ROOT.md')} file as well.`
+                `<b>Project instructions (${c('AGENTS.md')}, ${c('CLAUDE.md')}, and ${c('ROOT.md')}).</b> Skills load on demand when a task matches them; put always-on project rules in ${c('AGENTS.md')} at the repository root. If teammates also use ${CLAUDE_CODE}, add a one-line ${c('CLAUDE.md')} containing ${c('@AGENTS.md')} so every harness reads one source of truth. For editorial voice and writing rules that both harnesses and CMS features should follow, add a ${c('ROOT.md')} file as well.`
               )
             ),
             plain(
@@ -931,7 +934,7 @@ pnpm exec root-cms client.call getUserRole '["you@example.com"]'`
                 `<b>Multi-site isolation.</b> Cloud IAM applies to an entire Firestore database and Storage bucket — it cannot be scoped to ${c('Projects/&lt;site-id&gt;')}. When multiple sites share one Google Cloud project (see ${a('/docs/cms/multi-site/', 'Multi-site')}), anyone with ${c('roles/datastore.user')} or ${c('roles/datastore.viewer')} can reach every site in that database from ${c('root-cms')}. Put sites that require hard isolation between harness users in separate Google Cloud projects or separate named Firestore databases (${c('firebaseConfig.databaseId')}).`
               ),
               p(
-                `<b>3. Harness command permissions.</b> Even when a developer holds write IAM, configure the harness itself so read-only discovery runs smoothly, mutating commands ask for confirmation, and ${c('.env')} stays off-limits. For example, in Claude Code's ${c('.claude/settings.json')} (commit to share with the team):`
+                `<b>3. Harness command permissions.</b> Even when a developer holds write IAM, configure the harness itself so read-only discovery runs smoothly, mutating commands ask for confirmation, and ${c('.env')} stays off-limits. For example, in ${CLAUDE_CODE}'s ${c('.claude/settings.json')} (commit to share with the team):`
               )
             ),
             code(
@@ -974,7 +977,7 @@ pnpm exec root-cms client.call getUserRole '["you@example.com"]'`
             ),
             copy(
               p(
-                `In Antigravity and Codex, encode the same boundaries in ${c('AGENTS.md')} (and ${c('.agents/rules/*.md')} in Antigravity), and keep shell execution in supervised approval mode whenever working against a production Firestore project.`
+                `In ${ANTIGRAVITY} and ${CODEX}, encode the same boundaries in ${c('AGENTS.md')} (and ${c('.agents/rules/*.md')} in ${ANTIGRAVITY}), and keep shell execution in supervised approval mode whenever working against a production Firestore project.`
               ),
               p(
                 'To have an agent audit your current credentials, check IAM and CMS access, or generate the exact commands to ask a project admin for access, run the permissions skill:'

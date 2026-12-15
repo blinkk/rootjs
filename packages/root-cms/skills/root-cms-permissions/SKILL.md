@@ -100,9 +100,11 @@ or exact `gcloud` commands for their project admin.
 
 ### Persona A: Propose-only harness user (writers, PMs, designers, external agencies, PR review bots)
 
-Best when someone wants to use Antigravity, Claude Code, or Codex to inspect
-content and draft `cms-proposals/*.md` pull requests, **without** any ability to
-write to Firestore from the CLI:
+Best when someone wants to use [Antigravity](https://antigravity.google/),
+[Claude Code](https://claude.com/claude-code), or
+[Codex](https://openai.com/codex/) to inspect content and draft
+`cms-proposals/*.md` pull requests, **without** any ability to write to
+Firestore from the CLI:
 
 - **GCP IAM**: `roles/datastore.viewer` (plus `roles/storage.objectViewer` if
   inspecting bucket assets).
@@ -176,8 +178,10 @@ Firestore databases (`firebaseConfig.databaseId`).
 
 ## Step 4 — Configure harness guardrails in the repository
 
-When asked to harden a repository for Antigravity, Claude Code, and Codex,
-offer to create or update these files (confirm before writing):
+When asked to harden a repository for [Antigravity](https://antigravity.google/),
+[Claude Code](https://claude.com/claude-code), and
+[Codex](https://openai.com/codex/), offer to create or update these files
+(confirm before writing):
 
 1. **`AGENTS.md`** (read by Antigravity and Codex; link from `CLAUDE.md` with
    `@AGENTS.md` so all harnesses share one rule set):

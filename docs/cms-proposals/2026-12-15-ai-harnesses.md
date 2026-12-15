@@ -3,7 +3,7 @@
 - **id:** `2026-12-15-ai-harnesses`
 - **version:** 1
 - **author:** scripts/propose_docs_copy.ts
-- **generated:** 2026-12-15T19:28:36.965Z
+- **generated:** 2026-12-15T20:24:49.434Z
 
 ## Summary
 
@@ -67,7 +67,7 @@ Updates the AI agents overview for Markdown proposals, harness directories, and 
        - type: "paragraph"
          data:
 -          text: "The quickest way to get a working site up is to let a coding agent (like <a href=\"https://claude.com/claude-code\">Claude Code</a>) run the setup steps for you. Start it in the folder where you keep your projects and paste this prompt:"
-+          text: "The quickest way to get a working site up is to let an AI coding harness (like Antigravity, <a href=\"https://claude.com/claude-code\">Claude Code</a>, or Codex) run the setup steps for you. Start it in the folder where you keep your projects and paste this prompt:"
++          text: "The quickest way to get a working site up is to let an AI coding harness (like <a href=\"https://antigravity.google/\">Antigravity</a>, <a href=\"https://claude.com/claude-code\">Claude Code</a>, or <a href=\"https://openai.com/codex/\">Codex</a>) run the setup steps for you. Start it in the folder where you keep your projects and paste this prompt:"
      time: 1790910943919
      version: "2.28.2"
    blocks:
@@ -421,7 +421,7 @@ Updates the AI agents overview for Markdown proposals, harness directories, and 
        - type: "paragraph"
          data:
 -          text: "Root.js includes skills that teach AI coding agents, such as Claude Code, how to set up the CMS and how to read and edit your content from the command line. If an agent set up your project, they're already installed. Otherwise, install them into your project and commit them:"
-+          text: "Root.js includes skills that teach AI coding harnesses — such as Antigravity, Claude Code, and Codex — how to set up the CMS and how to read, prototype, and edit your content from the command line. If an agent set up your project, they're already installed. Otherwise, install them into your project and commit them:"
++          text: "Root.js includes skills that teach AI coding harnesses — such as <a href=\"https://antigravity.google/\">Antigravity</a>, <a href=\"https://claude.com/claude-code\">Claude Code</a>, and <a href=\"https://openai.com/codex/\">Codex</a> — how to set up the CMS and how to read, prototype, and edit your content from the command line. If an agent set up your project, they're already installed. Otherwise, install them into your project and commit them:"
      time: 1790907822269
      version: "2.28.2"
    blocks:
@@ -471,7 +471,7 @@ Updates the AI agents overview for Markdown proposals, harness directories, and 
          data:
            style: "unordered"
            items:
-+            - content: "<a href=\"/docs/ai-harnesses/\">AI harnesses</a>: set up Antigravity, Claude Code, or Codex, explore every CLI capability, and configure permissions."
++            - content: "<a href=\"/docs/ai-harnesses/\">AI harnesses</a>: set up <a href=\"https://antigravity.google/\">Antigravity</a>, <a href=\"https://claude.com/claude-code\">Claude Code</a>, or <a href=\"https://openai.com/codex/\">Codex</a>, explore every CLI capability, and configure permissions."
 +              items: []
              - content: "<a href=\"/docs/project-structure/\">Project structure</a>: where routes, components, and content models live."
                items: []
@@ -505,11 +505,11 @@ content:
     blocks:
       - type: "paragraph"
         data:
-          text: "AI coding harnesses such as Antigravity, <a href=\"https://claude.com/claude-code\">Claude Code</a>, and Codex can work across both halves of a Root.js site: the code in your repository (routes, templates, elements, and <code>*.schema.ts</code> content models) and the content in your CMS (drafts, releases, translations, assets, data sources, and Design Prototypes)."
+          text: "AI coding harnesses such as <a href=\"https://antigravity.google/\">Antigravity</a>, <a href=\"https://claude.com/claude-code\">Claude Code</a>, and <a href=\"https://openai.com/codex/\">Codex</a> can work across both halves of a Root.js site: the code in your repository (routes, templates, elements, and <code>*.schema.ts</code> content models) and the content in your CMS (drafts, releases, translations, assets, data sources, and Design Prototypes)."
       - type: "paragraph"
         data:
           text: "Root.js stays provider-agnostic. Everything a harness needs is exposed through portable <code>SKILL.md</code> files and machine-readable CLI commands on <code>root</code> and <code>root-cms</code>, with JSON output envelopes and PR-reviewed change proposals so automation never bypasses your publishing workflow."
-    time: 1797362916166
+    time: 1797366288439
     version: "2.28.2"
   sections:
     - id: "setup"
@@ -519,7 +519,7 @@ content:
           - type: "paragraph"
             data:
               text: "From the directory containing <code>root.config.ts</code>, install the bundled skills into your repository and commit them so everyone on the project shares the same workflows:"
-        time: 1797362916166
+        time: 1797366288439
         version: "2.28.2"
       blocks:
         - _type: "CodeBlock"
@@ -550,26 +550,26 @@ content:
                     </thead>
                     <tbody>
                     <tr>
-                    <td><b>Antigravity</b></td>
+                    <td><b><a href="https://antigravity.google/">Antigravity</a></b></td>
                     <td><code>.agents/skills/</code> or <code>.agent/skills/</code></td>
                     <td><code>AGENTS.md</code> or <code>GEMINI.md</code></td>
                     <td><code>.agents/rules/*.md</code></td>
                     </tr>
                     <tr>
-                    <td><b>Claude Code</b></td>
+                    <td><b><a href="https://claude.com/claude-code">Claude Code</a></b></td>
                     <td><code>.claude/skills/</code></td>
                     <td><code>CLAUDE.md</code></td>
                     <td><code>.claude/settings.json</code></td>
                     </tr>
                     <tr>
-                    <td><b>Codex</b></td>
+                    <td><b><a href="https://openai.com/codex/">Codex</a></b></td>
                     <td><code>.agents/skills/</code> or <code>.codex/skills/</code></td>
                     <td><code>AGENTS.md</code></td>
                     <td>Approval policy &amp; <code>AGENTS.md</code></td>
                     </tr>
                     </tbody>
                     </table>
-            time: 1797362916166
+            time: 1797366288439
             version: "2.28.2"
         - _type: "CodeBlock"
           language: "bash"
@@ -588,8 +588,8 @@ content:
                   text: "Before a project even exists on disk — for example, when scaffolding a brand-new site or onboarding a fresh machine — point your harness directly at the hosted skills on <code>https://rootjs.dev/skills/&lt;name&gt;.md</code> (listed in <a href=\"/llms.txt\"><code>llms.txt</code></a>)."
               - type: "paragraph"
                 data:
-                  text: "<b>Project instructions (<code>AGENTS.md</code>, <code>CLAUDE.md</code>, and <code>ROOT.md</code>).</b> Skills load on demand when a task matches them; put always-on project rules in <code>AGENTS.md</code> at the repository root. If teammates also use Claude Code, add a one-line <code>CLAUDE.md</code> containing <code>@AGENTS.md</code> so every harness reads one source of truth. For editorial voice and writing rules that both harnesses and CMS features should follow, add a <code>ROOT.md</code> file as well."
-            time: 1797362916166
+                  text: "<b>Project instructions (<code>AGENTS.md</code>, <code>CLAUDE.md</code>, and <code>ROOT.md</code>).</b> Skills load on demand when a task matches them; put always-on project rules in <code>AGENTS.md</code> at the repository root. If teammates also use <a href=\"https://claude.com/claude-code\">Claude Code</a>, add a one-line <code>CLAUDE.md</code> containing <code>@AGENTS.md</code> so every harness reads one source of truth. For editorial voice and writing rules that both harnesses and CMS features should follow, add a <code>ROOT.md</code> file as well."
+            time: 1797366288439
             version: "2.28.2"
         - _type: "CodeBlock"
           code: |-
@@ -660,7 +660,7 @@ content:
                 </tr>
                 </tbody>
                 </table>
-        time: 1797362916166
+        time: 1797366288439
         version: "2.28.2"
       blocks: []
     - id: "project-and-framework"
@@ -682,7 +682,7 @@ content:
                   items: []
                 - content: "<b>Shared secrets:</b> <code>pnpm exec root secrets status</code> lists managed secret keys offline without exposing values; <code>pnpm exec root secrets sync</code> three-way merges Secret Manager values into <code>.env</code>; <code>pnpm exec root secrets push --yes</code> uploads <code>.env</code> non-interactively (refusing without <code>--yes</code> on a non-TTY); and <code>root secrets set &lt;NAME&gt;</code> reads the value from stdin so secrets never appear in command arguments or shell history."
                   items: []
-        time: 1797362916166
+        time: 1797366288439
         version: "2.28.2"
       blocks:
         - _type: "CodeBlock"
@@ -700,7 +700,7 @@ content:
           - type: "paragraph"
             data:
               text: "Rather than hardcoding one CLI subcommand per feature, <code>root-cms</code> reflects over the TypeScript declarations of <a href=\"/docs/api/root-cms/#blinkk-root-cms-core-rootcmsclient\"><code>RootCMSClient</code></a> so a harness can discover the live API surface and call any public method directly from the project root."
-        time: 1797362916166
+        time: 1797366288439
         version: "2.28.2"
       blocks:
         - _type: "CodeBlock"
@@ -738,7 +738,7 @@ content:
                       items: []
                     - content: "<b>UI crash reports and audit logs:</b> <code>pnpm exec root-cms errors.list --json</code> and <code>pnpm exec root-cms errors.get &lt;id&gt; --json</code> fetch source-mapped stack traces saved when the CMS UI hits an unhandled error, and <code>client.call listActions</code> queries the CMS activity log."
                       items: []
-            time: 1797362916166
+            time: 1797366288439
             version: "2.28.2"
     - id: "proposals"
       title: "Reviewable change proposals"
@@ -750,7 +750,7 @@ content:
           - type: "paragraph"
             data:
               text: "Each change is a <code>##</code> heading (<code>Edit</code>, <code>Create</code>, <code>Duplicate … to …</code>, <code>Create release</code>, <code>Update release</code>, or <code>Translations</code>), each field operation is a <code>###</code> heading (<code>Set</code>, <code>Insert into … at N</code>, or <code>Remove from … at N</code> using dotted paths relative to <code>fields</code>), and changed values use <code>diff text</code> or <code>diff yaml</code> blocks so pull requests highlight exact line diffs:"
-        time: 1797362916166
+        time: 1797366288439
         version: "2.28.2"
       blocks:
         - _type: "CodeBlock"
@@ -798,7 +798,7 @@ content:
               - type: "paragraph"
                 data:
                   text: "To render a running site with an unapplied proposal overlaid on reads — without writing to Firestore — pass the parsed proposal to <code>RootCMSClient</code>:"
-            time: 1797362916166
+            time: 1797366288439
             version: "2.28.2"
         - _type: "CodeBlock"
           language: "ts"
@@ -821,7 +821,7 @@ content:
           - type: "paragraph"
             data:
               text: "The <code>root-cms prototypes.*</code> commands connect local harnesses to the infinite-canvas prototyping workspace at <code>/cms/prototypes</code>. A harness can read <code>styles/</code>, <code>templates/</code>, and live CMS docs on disk, push desktop and mobile variant frames segmented with <code>&lt;!-- @block ... --&gt;</code> comments, pull and resolve stakeholder comment threads, and turn approved frames into production <code>templates/&lt;Name&gt;/</code> components:"
-        time: 1797362916166
+        time: 1797366288439
         version: "2.28.2"
       blocks:
         - _type: "CodeBlock"
@@ -844,7 +844,7 @@ content:
               - type: "paragraph"
                 data:
                   text: "Frames run in a sandboxed Tailwind v4 preview: <code>&lt;script&gt;</code>, <code>&lt;iframe&gt;</code>, inline event handlers, and external <code>&lt;img&gt;</code> hosts outside your project's own CMS asset bucket and <code>lh3.googleusercontent.com</code> are stripped automatically on save."
-            time: 1797362916166
+            time: 1797366288439
             version: "2.28.2"
     - id: "permissions"
       title: "Authentication, permissions, and guardrails"
@@ -864,7 +864,7 @@ content:
           - type: "paragraph"
             data:
               text: "<b>1. Local sign-in.</b> Developers need two local sign-ins with the <b>same Google account</b>, plus a quota project on ADC so Firestore accepts user credentials. Harnesses must ask the user to run login commands in their own terminal rather than running them in a non-interactive shell:"
-        time: 1797362916166
+        time: 1797366288439
         version: "2.28.2"
       blocks:
         - _type: "CodeBlock"
@@ -885,7 +885,7 @@ content:
               - type: "paragraph"
                 data:
                   text: "If a harness needs to run <code>syncDataSource</code> for Google Sheets locally, enable <code>sheets.googleapis.com</code> on the project, share the sheet with the user's email, and include the Sheets read-only scope when logging in to ADC:"
-            time: 1797362916166
+            time: 1797366288439
             version: "2.28.2"
         - _type: "CodeBlock"
           language: "bash"
@@ -911,8 +911,8 @@ content:
                   text: "<b>Multi-site isolation.</b> Cloud IAM applies to an entire Firestore database and Storage bucket — it cannot be scoped to <code>Projects/&lt;site-id&gt;</code>. When multiple sites share one Google Cloud project (see <a href=\"/docs/cms/multi-site/\">Multi-site</a>), anyone with <code>roles/datastore.user</code> or <code>roles/datastore.viewer</code> can reach every site in that database from <code>root-cms</code>. Put sites that require hard isolation between harness users in separate Google Cloud projects or separate named Firestore databases (<code>firebaseConfig.databaseId</code>)."
               - type: "paragraph"
                 data:
-                  text: "<b>3. Harness command permissions.</b> Even when a developer holds write IAM, configure the harness itself so read-only discovery runs smoothly, mutating commands ask for confirmation, and <code>.env</code> stays off-limits. For example, in Claude Code's <code>.claude/settings.json</code> (commit to share with the team):"
-            time: 1797362916166
+                  text: "<b>3. Harness command permissions.</b> Even when a developer holds write IAM, configure the harness itself so read-only discovery runs smoothly, mutating commands ask for confirmation, and <code>.env</code> stays off-limits. For example, in <a href=\"https://claude.com/claude-code\">Claude Code</a>'s <code>.claude/settings.json</code> (commit to share with the team):"
+            time: 1797366288439
             version: "2.28.2"
         - _type: "CodeBlock"
           language: "json"
@@ -956,11 +956,11 @@ content:
             blocks:
               - type: "paragraph"
                 data:
-                  text: "In Antigravity and Codex, encode the same boundaries in <code>AGENTS.md</code> (and <code>.agents/rules/*.md</code> in Antigravity), and keep shell execution in supervised approval mode whenever working against a production Firestore project."
+                  text: "In <a href=\"https://antigravity.google/\">Antigravity</a> and <a href=\"https://openai.com/codex/\">Codex</a>, encode the same boundaries in <code>AGENTS.md</code> (and <code>.agents/rules/*.md</code> in <a href=\"https://antigravity.google/\">Antigravity</a>), and keep shell execution in supervised approval mode whenever working against a production Firestore project."
               - type: "paragraph"
                 data:
                   text: "To have an agent audit your current credentials, check IAM and CMS access, or generate the exact commands to ask a project admin for access, run the permissions skill:"
-            time: 1797362916166
+            time: 1797366288439
             version: "2.28.2"
         - _type: "CodeBlock"
           code: |-

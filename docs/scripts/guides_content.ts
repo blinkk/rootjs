@@ -59,6 +59,10 @@ function guideLink(slug: string, label: string) {
   return `<a href="/guides/${slug}/">${label}</a>`;
 }
 
+const ANTIGRAVITY = '<a href="https://antigravity.google/">Antigravity</a>';
+const CLAUDE_CODE = '<a href="https://claude.com/claude-code">Claude Code</a>';
+const CODEX = '<a href="https://openai.com/codex/">Codex</a>';
+
 /** Content for one guide, before screenshots are resolved. */
 export interface GuideSource {
   slug: string;
@@ -551,9 +555,9 @@ export const GUIDES: GuideSource[] = [
       },
       {
         id: 'agents',
-        title: 'Ready for AI agents',
+        title: 'Working with external AI agents',
         body: richtext(
-          `For teams using external AI agent harnesses such as Antigravity, Claude Code, and Codex, Root.js includes a command-line tool and portable agent skills that let a harness read content, update prototypes, and propose content changes for review. See ${guideLink('ai-harnesses', 'AI harnesses')}.`
+          `For teams using external AI agent harnesses such as ${ANTIGRAVITY}, ${CLAUDE_CODE}, and ${CODEX}, Root.js includes a command-line tool and portable agent skills that let a harness read content, update prototypes, and propose content changes for review. See ${guideLink('ai-harnesses', 'AI harnesses')}.`
         ),
       },
     ],
@@ -653,7 +657,7 @@ export const GUIDES: GuideSource[] = [
     eyebrow: 'AI harnesses',
     heading: 'Bring your own AI agent harness, keep your publishing guardrails',
     intro: richtext(
-      'More teams now build, audit, and update websites from AI agent harnesses such as Antigravity, Claude Code, and Codex. Because a Root.js site defines its templates, content schemas, and skills right in the project repository, a harness starts with full context on how your site is put together — without custom glue code or lock-in to a single AI tool.',
+      `More teams now build, audit, and update websites from AI agent harnesses such as ${ANTIGRAVITY}, ${CLAUDE_CODE}, and ${CODEX}. Because a Root.js site defines its templates, content schemas, and skills right in the project repository, a harness starts with full context on how your site is put together — without custom glue code or lock-in to a single AI tool.`,
       `External harnesses complement ${guideLink('root-ai', 'Root AI')}. Editors work with Root AI inside the browser, while developers, designers, and content leads can drive multi-page rewrites, prototype iterations, content audits, and site setup from the harness they already use every day.`
     ),
     heroImage: 'cms-doc-changes',
@@ -670,7 +674,7 @@ export const GUIDES: GuideSource[] = [
         title: 'One set of skills across Antigravity, Claude Code, and Codex',
         body: richtext(
           'Root.js ships a library of ready-made skills that teach an agent harness how your site works: how to set up a new project or onboard a teammate’s machine, inspect schemas and content, author change proposals, iterate on prototypes, theme the CMS to match your brand, and configure email notifications.',
-          'Skills are plain Markdown files committed to your repository, so everyone on the team shares the same workflows and project conventions regardless of whether they open the project in Antigravity, Claude Code, or Codex.'
+          `Skills are plain Markdown files committed to your repository, so everyone on the team shares the same workflows and project conventions regardless of whether they open the project in ${ANTIGRAVITY}, ${CLAUDE_CODE}, or ${CODEX}.`
         ),
       },
       {
