@@ -140,7 +140,12 @@ export function PrototypeTopBar(props: PrototypeTopBarProps) {
   async function handleCopyShareLink() {
     const url = new URL(window.location.href);
     url.pathname = `/cms/prototypes/${board.id}`;
-    url.searchParams.set('page', activePage.id);
+    const defaultPageId = board.pages[0]?.id || 'page-1';
+    if (activePage.id && activePage.id !== defaultPageId) {
+      url.searchParams.set('page', activePage.id);
+    } else {
+      url.searchParams.delete('page');
+    }
     url.searchParams.delete('frame');
     url.searchParams.delete('prompt');
     try {

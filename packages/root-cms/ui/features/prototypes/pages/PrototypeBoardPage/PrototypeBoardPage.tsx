@@ -238,6 +238,9 @@ function PrototypeBoardWorkspace(props: {boardId: string}) {
   const userMovedCameraRef = useRef(false);
   const initialPromptHandledRef = useRef(false);
   const handledUrlFrameRef = useRef<string | null>(null);
+  // Omit `?page=` on initial default-page load; start syncing it once the URL
+  // already has `?page=`, loads a non-default page, or the user switches pages.
+  const syncPageParamRef = useRef(false);
 
   const selectedFrameId =
     selectedFrameIds.length === 1 && selectedAnnotationIds.length === 0
@@ -295,7 +298,12 @@ function PrototypeBoardWorkspace(props: {boardId: string}) {
       ? bundle.frames.find((frame) => frame.id === queryFrame) || null
       : null;
 
+    const defaultPage = pages[0]?.id || 'page-1';
+
     if (targetFrame) {
+      if (queryPage || targetFrame.pageId !== defaultPage) {
+        syncPageParamRef.current = true;
+      }
       const isSameTabReload = Boolean(
         savedTab &&
         savedTab.urlFrameId === targetFrame.id &&
@@ -317,7 +325,7 @@ function PrototypeBoardWorkspace(props: {boardId: string}) {
       return;
     }
 
-    let resolvedPageId = pages[0]?.id || 'page-1';
+    let resolvedPageId = defaultPage;
     if (queryPage && pages.some((page) => page.id === queryPage)) {
       resolvedPageId = queryPage;
     } else if (
@@ -327,6 +335,10 @@ function PrototypeBoardWorkspace(props: {boardId: string}) {
       resolvedPageId = savedTab.activePageId;
     } else if (activePageId && pages.some((page) => page.id === activePageId)) {
       resolvedPageId = activePageId;
+    }
+
+    if (queryPage || resolvedPageId !== defaultPage) {
+      syncPageParamRef.current = true;
     }
 
     setActivePageId(resolvedPageId);
@@ -395,7 +407,12 @@ function PrototypeBoardWorkspace(props: {boardId: string}) {
       return;
     }
     handledUrlFrameRef.current = targetFrame.id;
-    setActivePageId(targetFrame.pageId);
+    setActivePageId((prev) => {
+      if (targetFrame.pageId !== prev) {
+        syncPageParamRef.current = true;
+      }
+      return targetFrame.pageId;
+    });
     setSelectedFrameIds([targetFrame.id]);
     setSelectedAnnotationIds([]);
     setSelectedBlockKey(null);
@@ -423,6 +440,8 @@ function PrototypeBoardWorkspace(props: {boardId: string}) {
       });
     }
   }, [bundle, aiAvailable, boardId]);
+
+  const defaultPageId = bundle?.board.pages[0]?.id || 'page-1';
 
   const activePage = useMemo(() => {
     const pages = bundle?.board.pages || [];
@@ -538,14 +557,17 @@ function PrototypeBoardWorkspace(props: {boardId: string}) {
     fitActivePageToScreen,
   ]);
 
-  // Sync `?page=` and `?frame=` query parameters to the URL bar.
+  // Sync `?page=` (omitted on initial default-page load until the user
+  // switches pages) and `?frame=` query parameters to the URL bar.
   useEffect(() => {
     if (!bundle || !hydrated || typeof window === 'undefined') {
       return;
     }
     handledUrlFrameRef.current = selectedFrameId;
     const nextUrl = new URL(window.location.href);
-    nextUrl.searchParams.set('page', activePage.id);
+    if (syncPageParamRef.current && activePage.id) {
+      nextUrl.searchParams.set('page', activePage.id);
+    }
     if (selectedFrameId) {
       nextUrl.searchParams.set('frame', selectedFrameId);
     } else {
@@ -616,6 +638,9 @@ function PrototypeBoardWorkspace(props: {boardId: string}) {
 
   const handleSelectPage = useCallback(
     (pageId: string) => {
+      if (pageId !== activePage.id) {
+        syncPageParamRef.current = true;
+      }
       setActivePageId(pageId);
       setSelectedFrameIds([]);
       setSelectedAnnotationIds([]);
@@ -633,7 +658,7 @@ function PrototypeBoardWorkspace(props: {boardId: string}) {
         userMovedCameraRef.current = false;
       }
     },
-    [bundle]
+    [bundle, activePage.id]
   );
 
   const handleOpenFramePreview = useCallback(
@@ -652,7 +677,11 @@ function PrototypeBoardWorkspace(props: {boardId: string}) {
       }
       const url = new URL(window.location.href);
       url.pathname = `/cms/prototypes/${boardId}`;
-      url.searchParams.set('page', frame.pageId);
+      if (frame.pageId && frame.pageId !== defaultPageId) {
+        url.searchParams.set('page', frame.pageId);
+      } else {
+        url.searchParams.delete('page');
+      }
       url.searchParams.set('frame', frame.id);
       url.searchParams.delete('prompt');
       try {
@@ -670,7 +699,7 @@ function PrototypeBoardWorkspace(props: {boardId: string}) {
         });
       }
     },
-    [boardId, bundle?.frames]
+    [boardId, bundle?.frames, defaultPageId]
   );
 
   const handleEditFrameWithAi = useCallback((frameId: string) => {
