@@ -6,6 +6,13 @@ are documented in this file.
 
 <!-- releases -->
 
+## 4.9.2 (2026-12-16)
+
+- **root-cms**: add AI harnesses guide, developer docs, and permissions skill ([#1716](https://github.com/blinkk/rootjs/pull/1716))
+- **root-cms**: delete orphan object keys during _array auto-repair ([#1720](https://github.com/blinkk/rootjs/pull/1720))
+- **root-cms**: use autokey for prototype page ids ([#1719](https://github.com/blinkk/rootjs/pull/1719))
+- **root-cms**: omit default ?page= param on initial prototype board load ([#1718](https://github.com/blinkk/rootjs/pull/1718))
+
 ## 4.9.1 (2026-12-14)
 
 - **root-cms**: fix visual diff hang on pages with unloaded video elements ([#1708](https://github.com/blinkk/rootjs/pull/1708))
