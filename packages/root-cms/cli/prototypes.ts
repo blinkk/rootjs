@@ -25,7 +25,8 @@ import {
   sanitizePrototypeHtml,
 } from '../shared/prototype-render.js';
 import {
-  DEFAULT_PROTOTYPE_PAGES,
+  createDefaultPrototypePages,
+  generatePrototypePageId,
   getOrderedBlocks,
   type PrototypeAnnotation,
   type PrototypeBlock,
@@ -266,8 +267,9 @@ function buildBoardSummary(
   for (const page of board.pages || []) {
     pageFrameCounts[page.id] = 0;
   }
+  const defaultPageId = board.pages?.[0]?.id || 'page-1';
   for (const frame of frames) {
-    const pid = frame.pageId || 'page-1';
+    const pid = frame.pageId || defaultPageId;
     pageFrameCounts[pid] = (pageFrameCounts[pid] || 0) + 1;
   }
   const openCommentCount = comments.filter((c) => c.status === 'open').length;
@@ -857,10 +859,9 @@ export async function prototypesCreate(
   const existing = existingSnap.exists
     ? (existingSnap.data() as PrototypeBoard)
     : null;
-  const pageName = options.page?.trim() || DEFAULT_PROTOTYPE_PAGES[0].name;
   const pages: PrototypeBoardPage[] = existing?.pages?.length
     ? existing.pages
-    : [{id: 'page-1', name: pageName.slice(0, 80)}];
+    : createDefaultPrototypePages(options.page);
 
   const resolvedThumbnail =
     options.thumbnail !== undefined
@@ -985,17 +986,7 @@ export async function prototypesUpdate(
     if (!name) {
       throw new Error('--add-page cannot be empty');
     }
-    const taken = new Set((updated.pages || []).map((p) => p.id));
-    const base =
-      name
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '') || 'page';
-    let id = base;
-    let suffix = 2;
-    while (taken.has(id)) {
-      id = `${base}-${suffix++}`;
-    }
+    const id = generatePrototypePageId(updated.pages);
     updated.pages = [...(updated.pages || []), {id, name}];
   }
 

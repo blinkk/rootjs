@@ -16,7 +16,10 @@ import type {
   PrototypeProjectContext,
   SiteSchemaSummary,
 } from '../../../shared/prototypes.js';
-import {getOrderedBlocks} from '../../../shared/prototypes.js';
+import {
+  generatePrototypePageId,
+  getOrderedBlocks,
+} from '../../../shared/prototypes.js';
 import {autokey} from '../../utils/rand.js';
 import {
   apiAddPrototypeComment,
@@ -149,28 +152,6 @@ export function computeNextFramePosition(
     x: Math.round(maxRight + FRAME_AUTO_SPACING_X),
     y: Math.round(baselineY),
   };
-}
-
-/** Converts a page display name into a unique URL-safe `pageId`. */
-function slugifyPageId(
-  name: string,
-  existingPages: PrototypeBoardPage[]
-): string {
-  const base =
-    name
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '') || 'page';
-  const taken = new Set(existingPages.map((page) => page.id));
-  if (!taken.has(base)) {
-    return base;
-  }
-  let suffix = 2;
-  while (taken.has(`${base}-${suffix}`)) {
-    suffix += 1;
-  }
-  return `${base}-${suffix}`;
 }
 
 /** Escapes text for safe interpolation into fallback wireframe HTML. */
@@ -545,7 +526,7 @@ export function usePrototypeBoard(boardId: string): UsePrototypeBoardResult {
         return null;
       }
       const page: PrototypeBoardPage = {
-        id: slugifyPageId(trimmed, current.board.pages),
+        id: generatePrototypePageId(current.board.pages),
         name: trimmed,
       };
       const updated = await apiUpdatePrototypeBoard({

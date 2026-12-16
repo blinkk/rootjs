@@ -17,7 +17,7 @@ import {
   sanitizePrototypeHtml,
 } from '../shared/prototype-render.js';
 import {
-  DEFAULT_PROTOTYPE_PAGES,
+  createDefaultPrototypePages,
   getOrderedBlocks,
   PROTOTYPE_LABEL_MAX_CHARS,
   PROTOTYPE_NOTE_MAX_CHARS,
@@ -331,6 +331,7 @@ function sanitizeFrameForStorage(
   raw: Partial<PrototypeFrame> & {id: string},
   options: {
     boardId: string;
+    defaultPageId?: string;
     existing?: PrototypeFrame | null;
     email: string;
     now: number;
@@ -363,7 +364,7 @@ function sanitizeFrameForStorage(
     pageId:
       typeof raw.pageId === 'string' && raw.pageId.trim()
         ? raw.pageId.trim().slice(0, 64)
-        : existing?.pageId || 'page-1',
+        : existing?.pageId || options.defaultPageId || 'page-1',
     title:
       typeof raw.title === 'string' && raw.title.trim()
         ? raw.title.trim().slice(0, 160)
@@ -567,8 +568,7 @@ function sanitizePages(raw: unknown): PrototypeBoardPage[] | null {
       .slice(0, 80);
     const id = String(obj.id || '')
       .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/[^A-Za-z0-9_-]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 64);
     if (!id || !name || seen.has(id)) {
@@ -600,9 +600,10 @@ function buildBoardSummary(
   for (const page of board.pages || []) {
     pageFrameCounts[page.id] = 0;
   }
+  const defaultPageId = board.pages?.[0]?.id || 'page-1';
   let frameCount = 0;
   for (const frame of frames) {
-    const pid = frame.pageId || 'page-1';
+    const pid = frame.pageId || defaultPageId;
     pageFrameCounts[pid] = (pageFrameCounts[pid] || 0) + 1;
     frameCount++;
   }
@@ -1214,7 +1215,7 @@ export function registerPrototypesApi(
           ...(thumbnail ? {thumbnail} : {}),
           ...(seedDocId ? {seedDocId} : {}),
           status: 'active',
-          pages: DEFAULT_PROTOTYPE_PAGES.map((p) => ({...p})),
+          pages: createDefaultPrototypePages(),
           theme: defaultTheme,
           createdAt: now,
           createdBy: auth.email,
@@ -1407,9 +1408,9 @@ export function registerPrototypesApi(
             : {}),
           ...(sourceBoard.thumbnail ? {thumbnail: sourceBoard.thumbnail} : {}),
           status: 'active',
-          pages: (sourceBoard.pages || DEFAULT_PROTOTYPE_PAGES).map((p) => ({
-            ...p,
-          })),
+          pages: sourceBoard.pages?.length
+            ? sourceBoard.pages.map((p) => ({...p}))
+            : createDefaultPrototypePages(),
           theme: {...(sourceBoard.theme || {})},
           createdAt: now,
           createdBy: auth.email,
@@ -1429,6 +1430,7 @@ export function registerPrototypesApi(
           const srcFrame = {...(doc.data() as PrototypeFrame), id: doc.id};
           const nextFrame = sanitizeFrameForStorage(srcFrame, {
             boardId: newBoardId,
+            defaultPageId: newBoard.pages[0]?.id,
             email: auth.email,
             now,
           });
@@ -1636,9 +1638,16 @@ export function registerPrototypesApi(
           if (!existing && frameInput.blocks === undefined) {
             throw new PrototypeApiError(404, 'FRAME_NOT_FOUND');
           }
+          const board = boardSnap.data() as PrototypeBoard;
           const frame = sanitizeFrameForStorage(
             {...frameInput, id: frameId},
-            {boardId, existing, email: auth.email, now}
+            {
+              boardId,
+              defaultPageId: board.pages?.[0]?.id,
+              existing,
+              email: auth.email,
+              now,
+            }
           );
           assertDocSize(
             frame,
