@@ -227,6 +227,46 @@ describe('PrototypeBoardPage', () => {
     vi.restoreAllMocks();
   });
 
+  it('omits ?page= on initial default-page load and keeps ?page= after switching pages', async () => {
+    const view = render(
+      <ModalsProvider>
+        <PrototypeBoardPage boardId="pricing-board" />
+      </ModalsProvider>
+    );
+
+    await waitFor(() => {
+      expect(
+        view.container.querySelector('[data-frame-id="frame-a"]')
+      ).not.toBeNull();
+    });
+    expect(window.location.search).toBe('');
+
+    // Switch to the second page via the page switcher menu.
+    const pageSwitcher = view.container.querySelector(
+      '.PrototypeTopBar__pageSwitcher'
+    ) as HTMLButtonElement;
+    fireEvent.click(pageSwitcher);
+    fireEvent.click(view.getByText('Mobile'));
+
+    await waitFor(() => {
+      expect(
+        view.container.querySelector('[data-frame-id="frame-mobile"]')
+      ).not.toBeNull();
+      expect(window.location.search).toBe('?page=page-2');
+    });
+
+    // Switch back to the default page and verify ?page= stays in the URL.
+    fireEvent.click(pageSwitcher);
+    fireEvent.click(view.getByText('Desktop'));
+
+    await waitFor(() => {
+      expect(
+        view.container.querySelector('[data-frame-id="frame-a"]')
+      ).not.toBeNull();
+      expect(window.location.search).toBe('?page=page-1');
+    });
+  });
+
   it('deeplinks directly to a frame on another page and focuses the camera on it', async () => {
     mockQuery = {frame: 'frame-mobile'};
     window.history.replaceState(
