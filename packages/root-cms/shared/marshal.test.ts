@@ -190,14 +190,14 @@ describe('repairArrayObject', () => {
     ]);
   });
 
-  it('adds items missing from `_array` to the end', () => {
+  it('drops orphan items missing from `_array`', () => {
     const result = repairArrayObject({
       _array: ['abc123'],
       abc123: {n: 1},
       xyz789: {n: 2},
     });
     expect(result?.repaired).toBe(true);
-    expect(result?.items.map((item) => item.n)).toEqual([1, 2]);
+    expect(result?.items).toEqual([{n: 1, _arrayKey: 'abc123'}]);
   });
 
   it('drops `_array` entries that are duplicated or have no item', () => {
@@ -253,16 +253,25 @@ describe('repairStoredArrayObject', () => {
     });
     expect(result?.repaired).toBe(true);
     const arr = result!.value;
-    expect(arr._array).toHaveLength(2);
+    expect(arr._array).toHaveLength(1);
     for (const key of arr._array) {
       expect(testValidArrayKey(key)).toBe(true);
     }
-    expect(arr._array.map((k) => arr[k].title)).toEqual(['a', 'b']);
+    expect(arr._array.map((k) => arr[k].title)).toEqual(['a']);
+    expect('extraKey' in arr).toBe(false);
     expect(
       Object.keys(arr)
         .filter((k) => k !== '_array')
         .sort()
     ).toEqual([...arr._array].sort());
+  });
+
+  it('deletes orphan keys when `_array` is empty', () => {
+    const result = repairStoredArrayObject({
+      _array: [],
+      aB3xK9: {title: 'deleted'},
+    });
+    expect(result).toEqual({value: {_array: []}, repaired: true});
   });
 
   it('leaves a valid `_array` object unchanged', () => {
@@ -335,10 +344,12 @@ describe('repairStoredFields', () => {
     });
     expect(repaired).toBe(true);
     expect(value.tags).toEqual(['a', 'b']);
-    expect(value.modules._array).toHaveLength(2);
+    expect(value.modules._array).toHaveLength(1);
+    expect('extra' in value.modules).toBe(false);
     for (const key of value.modules._array) {
       expect(testValidArrayKey(key)).toBe(true);
     }
+    expect(value.modules[value.modules._array[0]]).toEqual({title: 'Hi'});
   });
 });
 

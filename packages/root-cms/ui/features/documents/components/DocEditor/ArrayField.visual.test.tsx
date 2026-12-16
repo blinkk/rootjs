@@ -220,11 +220,12 @@ describe('DocEditor.ArrayField', () => {
     });
     const getRenderedItems = () =>
       document.body.querySelectorAll('.DocEditor__ArrayField__item');
-    await vi.waitFor(() => expect(getRenderedItems().length).toBe(2));
+    await vi.waitFor(() => expect(getRenderedItems().length).toBe(1));
     warn.mockRestore();
 
     const stored = controller.getValue('modules');
-    expect(stored._array).toHaveLength(2);
+    expect(stored._array).toHaveLength(1);
+    expect('extra' in stored).toBe(false);
     for (const key of stored._array) {
       expect(testValidArrayKey(key)).toBe(true);
     }
@@ -233,9 +234,6 @@ describe('DocEditor.ArrayField', () => {
         .filter((k) => k !== '_array')
         .sort()
     ).toEqual([...stored._array].sort());
-    expect(getItems(controller)).toEqual([
-      {_type: 'Text', body: 'first'},
-      {_type: 'Text', body: 'second'},
-    ]);
+    expect(getItems(controller)).toEqual([{_type: 'Text', body: 'first'}]);
   });
 });
