@@ -186,10 +186,29 @@ describe('registerPrototypesApi integration', () => {
     expect(created.status).toBe(200);
     expect(created.body.data.board.seedDocId).toBe('Pages/pricing');
     expect(created.body.data.board.pages).toEqual([
-      {id: 'page-1', name: 'Page 1'},
+      {id: expect.stringMatching(/^[A-Za-z0-9]{6}$/), name: 'Page 1'},
     ]);
+    const defaultPageId = created.body.data.board.pages[0].id as string;
     const boardId = created.body.data.board.id as string;
     expect(boardId).toContain('pricing-page-refresh');
+
+    // Updating pages preserves mixed-case autokey page IDs.
+    const updatedPages = await callApi({
+      path: '/cms/api/prototypes.update',
+      email: 'editor@example.com',
+      body: {
+        boardId,
+        pages: [
+          {id: defaultPageId, name: 'Desktop'},
+          {id: 'Ab3kX9', name: 'Mobile'},
+        ],
+      },
+    });
+    expect(updatedPages.status).toBe(200);
+    expect(updatedPages.body.data.pages).toEqual([
+      {id: defaultPageId, name: 'Desktop'},
+      {id: 'Ab3kX9', name: 'Mobile'},
+    ]);
 
     // EDITOR saves a frame with unsafe script/vh content that gets sanitized.
     const savedFrame = await callApi({

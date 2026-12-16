@@ -4,10 +4,30 @@
  * Browser- and Node-safe: do not import server-only modules here.
  */
 
-/** Default pages created on every new prototype board. */
-export const DEFAULT_PROTOTYPE_PAGES: readonly PrototypeBoardPage[] = [
-  {id: 'page-1', name: 'Page 1'},
-];
+import {autokey} from './autokey.js';
+
+/** Default display name for the initial page on a new prototype board. */
+export const DEFAULT_PROTOTYPE_PAGE_NAME = 'Page 1';
+
+/** Generates a unique URL-safe `pageId` using `autokey()`. */
+export function generatePrototypePageId(
+  existingPages?: readonly Pick<PrototypeBoardPage, 'id'>[]
+): string {
+  const taken = new Set((existingPages || []).map((page) => page.id));
+  let id = autokey();
+  while (taken.has(id)) {
+    id = autokey();
+  }
+  return id;
+}
+
+/** Creates the initial default page list for a new prototype board. */
+export function createDefaultPrototypePages(
+  name = DEFAULT_PROTOTYPE_PAGE_NAME
+): PrototypeBoardPage[] {
+  const trimmed = name.trim().slice(0, 80) || DEFAULT_PROTOTYPE_PAGE_NAME;
+  return [{id: generatePrototypePageId(), name: trimmed}];
+}
 
 /** Default simulated fold heights (in CSS px) used for `--proto-vh`. */
 export const DEFAULT_FOLD_HEIGHT_DESKTOP = 900;
@@ -48,7 +68,7 @@ export interface PrototypeTheme {
 
 /** A named sub-canvas page within a prototype board (similar to Figma pages). */
 export interface PrototypeBoardPage {
-  /** Stable URL-safe page identifier, e.g. `explorations`. */
+  /** Stable URL-safe page identifier (generated via `autokey()`). */
   id: string;
   /** Human-readable page name, e.g. `Explorations`. */
   name: string;

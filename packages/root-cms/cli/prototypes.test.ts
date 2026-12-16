@@ -181,7 +181,10 @@ describe('prototypes.* CLI integration', () => {
       description: 'Three-tier comparison options',
     });
     expect(board.id).toBe('pricing-refresh');
-    expect(board.pages).toEqual([{id: 'page-1', name: 'Page 1'}]);
+    expect(board.pages).toEqual([
+      {id: expect.stringMatching(/^[A-Za-z0-9]{6}$/), name: 'Page 1'},
+    ]);
+    const defaultPageId = board.pages[0].id;
     expect(board.theme.colorPrimary).toBe('#15803d');
 
     // 2. Upload Variant A from an @block-segmented .html file and Variant B from a .json file.
@@ -240,13 +243,14 @@ describe('prototypes.* CLI integration', () => {
     // 3. Add a page and rename Page 1 via `prototypes.update`.
     const updatedBoard = await prototypesUpdate('pricing-refresh', {
       ...baseOpts,
-      renamePage: 'page-1:Desktop',
+      renamePage: `${defaultPageId}:Desktop`,
       addPage: 'Mobile',
     });
     expect(updatedBoard.pages).toEqual([
-      {id: 'page-1', name: 'Desktop'},
-      {id: 'mobile', name: 'Mobile'},
+      {id: defaultPageId, name: 'Desktop'},
+      {id: expect.stringMatching(/^[A-Za-z0-9]{6}$/), name: 'Mobile'},
     ]);
+    expect(updatedBoard.pages[1].id).not.toBe(defaultPageId);
 
     // 4. Seed a reviewer comment thread in Firestore, read it, and resolve it via CLI.
     const commentThread: PrototypeCommentThread = {
@@ -254,7 +258,7 @@ describe('prototypes.* CLI integration', () => {
       boardId: 'pricing-refresh',
       status: 'open',
       anchor: {
-        pageId: 'page-1',
+        pageId: defaultPageId,
         frameId: 'variant-a',
         blockKey: 'tiers',
         relX: 0.5,
