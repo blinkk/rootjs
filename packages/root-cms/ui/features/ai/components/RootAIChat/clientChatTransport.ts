@@ -157,6 +157,83 @@ export function pruneOlderTurnToolPayloads(messages: UIMessage[]): UIMessage[] {
 }
 
 /**
+ * Returns whether a persisted `reasoning` part carries the cryptographic
+ * signature required by `model` to replay it on subsequent turns. Unsigned
+ * reasoning blocks (e.g. from a turn stopped mid-thought, or from another
+ * provider before switching models) must be stripped before conversion.
+ */
+function hasCompatibleReasoningMetadata(
+  part: any,
+  model: SerializedClientModel
+): boolean {
+  if (!model.capabilities.reasoning) {
+    return false;
+  }
+  const meta = part?.providerMetadata;
+  if (model.provider === 'anthropic') {
+    return Boolean(meta?.anthropic?.signature || meta?.anthropic?.redactedData);
+  }
+  if (model.provider === 'google' || model.provider === 'google-vertex') {
+    return Boolean(meta?.google?.thoughtSignature);
+  }
+  return Boolean(part?.text);
+}
+
+/**
+ * Strips incompatible or unsigned `reasoning` parts before handing history to
+ * the model, and marks assistant turns that were stopped mid-thought before
+ * producing any text or tool call so the model does not merge a cancelled user
+ * prompt into the next turn.
+ */
+export function sanitizeReasoningForModel(
+  messages: UIMessage[],
+  model: SerializedClientModel
+): UIMessage[] {
+  let changed = false;
+  const next = messages.map((msg) => {
+    if (msg.role !== 'assistant' || !Array.isArray(msg.parts)) {
+      return msg;
+    }
+    const parts = msg.parts as any[];
+    const hadParts = parts.length > 0;
+    let filteredChanged = false;
+    const filtered = parts.filter((part) => {
+      if (part?.type !== 'reasoning') {
+        return true;
+      }
+      const keep = hasCompatibleReasoningMetadata(part, model);
+      if (!keep) {
+        filteredChanged = true;
+      }
+      return keep;
+    });
+    const hasSubstantiveOutput = filtered.some(
+      (part) =>
+        (part?.type === 'text' && Boolean(part.text?.trim())) ||
+        part?.type === 'file' ||
+        (typeof part?.type === 'string' && part.type.startsWith('tool-')) ||
+        part?.type === 'dynamic-tool'
+    );
+    if (hadParts && !hasSubstantiveOutput) {
+      changed = true;
+      return {
+        ...msg,
+        parts: [
+          ...filtered,
+          {type: 'text', text: '[Response stopped by user.]'},
+        ],
+      } as UIMessage;
+    }
+    if (!filteredChanged) {
+      return msg;
+    }
+    changed = true;
+    return {...msg, parts: filtered};
+  });
+  return changed ? next : messages;
+}
+
+/**
  * Builds provider-specific streaming options so reasoning summaries and Vertex
  * function-call arguments stream incrementally instead of buffering silently.
  */
@@ -205,8 +282,14 @@ export function createClientChatTransport(
       // matching `tool_result` when the history is converted for the model.
       // `/skill` invocations are expanded into the skill's instructions for
       // the model only, so the transcript keeps what the user typed.
-      const sanitized = pruneOlderTurnToolPayloads(
-        expandSkillInvocations(sanitizeDanglingToolCalls(messages), turn.skills)
+      const sanitized = sanitizeReasoningForModel(
+        pruneOlderTurnToolPayloads(
+          expandSkillInvocations(
+            sanitizeDanglingToolCalls(messages),
+            turn.skills
+          )
+        ),
+        turn.model
       );
       const modelMessages = await convertToModelMessages(sanitized, {tools});
       const providerOptions = buildProviderOptions(turn.model);

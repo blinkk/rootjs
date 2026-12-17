@@ -63,6 +63,7 @@ export function installGlobalErrorHandlers() {
         typeof err === 'object' &&
         (err as {name?: unknown}).name === 'AbortError'
       ) {
+        event.preventDefault();
         return;
       }
       if (testIsIgnored(errorMessage(err))) {
