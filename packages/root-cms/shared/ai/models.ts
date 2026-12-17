@@ -21,6 +21,10 @@
  * a chunk statically imports more than one.
  */
 import {generateId, ImageModel, LanguageModel} from 'ai';
+import {
+  type AiRateLimitRetryState,
+  createRateLimitAwareFetch,
+} from './rate-limit.js';
 
 export type AiExecutionMode = 'read' | 'approve' | 'auto';
 
@@ -42,9 +46,10 @@ const VERTEX_EXPRESS_MODE_BASE_URL =
 
 /**
  * Safety margin applied to `credentialsExpireAt` so a cached model config is
- * refreshed before a long tool loop runs into an expired token.
+ * refreshed before a long tool loop (plus any rate-limit backoff) runs into an
+ * expired token.
  */
-const CREDENTIALS_EXPIRY_MARGIN_MS = 2 * 60 * 1000;
+const CREDENTIALS_EXPIRY_MARGIN_MS = 5 * 60 * 1000;
 
 /** Capabilities advertised to the UI. */
 export interface AiModelCapabilities {
@@ -208,7 +213,8 @@ function getVertexHost(location: string): string {
  */
 async function createVertexLanguageModel(
   model: AiModelConfig,
-  modelId: string
+  modelId: string,
+  customFetch?: typeof globalThis.fetch
 ): Promise<LanguageModel> {
   let baseURL: string;
   let headers: Record<string, string> | undefined;
@@ -237,6 +243,7 @@ async function createVertexLanguageModel(
     provider: 'google.vertex.chat',
     baseURL: baseURL.replace(/\/$/, ''),
     headers,
+    fetch: customFetch,
     generateId,
     supportedUrls: () => ({
       // Vertex accepts public HTTP(S) URLs and Cloud Storage URIs as file parts.
@@ -273,11 +280,29 @@ export function withBrowserHeaders(model: AiModelConfig): AiModelConfig {
   return model;
 }
 
+/** Optional transport hooks when resolving a model instance. */
+export interface ResolveModelOptions {
+  /** Custom fetch override (defaults to `createRateLimitAwareFetch`). */
+  fetch?: typeof globalThis.fetch;
+  /** Maximum rate-limit/transient retry attempts per HTTP call. */
+  maxRetries?: number;
+  /** Callback notified while waiting out a provider rate limit or overload. */
+  onRetry?: (state: AiRateLimitRetryState | null) => void;
+}
+
 /** Resolves an `AiModelConfig` to an AI SDK `LanguageModel` instance. */
 export async function resolveLanguageModel(
-  model: AiModelConfig
+  model: AiModelConfig,
+  options?: ResolveModelOptions
 ): Promise<LanguageModel> {
   const modelId = model.modelId || model.id;
+  const customFetch =
+    options?.fetch ||
+    createRateLimitAwareFetch({
+      modelKey: `${model.provider}:${modelId}`,
+      maxRetries: options?.maxRetries,
+      onRetry: options?.onRetry,
+    });
   switch (model.provider) {
     case 'openai': {
       const {createOpenAI} = await import('@ai-sdk/openai');
@@ -285,6 +310,7 @@ export async function resolveLanguageModel(
         apiKey: model.apiKey,
         baseURL: model.baseURL,
         headers: model.headers,
+        fetch: customFetch,
       });
       return provider(modelId);
     }
@@ -301,6 +327,7 @@ export async function resolveLanguageModel(
         baseURL: model.baseURL,
         apiKey: model.apiKey,
         headers: model.headers,
+        fetch: customFetch,
       });
       return provider(modelId);
     }
@@ -310,6 +337,7 @@ export async function resolveLanguageModel(
         apiKey: model.apiKey,
         baseURL: model.baseURL,
         headers: model.headers,
+        fetch: customFetch,
       });
       return provider(modelId);
     }
@@ -319,11 +347,12 @@ export async function resolveLanguageModel(
         apiKey: model.apiKey,
         baseURL: model.baseURL,
         headers: model.headers,
+        fetch: customFetch,
       });
       return provider(modelId);
     }
     case 'google-vertex': {
-      return createVertexLanguageModel(model, modelId);
+      return createVertexLanguageModel(model, modelId, customFetch);
     }
     default: {
       throw new Error(`unknown ai provider: ${(model as any).provider}`);
@@ -370,10 +399,18 @@ export function assertSupportsImageGeneration(model: AiModelConfig) {
 
 /** Resolves an `AiModelConfig` to an AI SDK `ImageModel` instance. */
 export async function resolveImageModel(
-  model: AiModelConfig
+  model: AiModelConfig,
+  options?: ResolveModelOptions
 ): Promise<ImageModel> {
   assertSupportsImageGeneration(model);
   const modelId = model.modelId || model.id;
+  const customFetch =
+    options?.fetch ||
+    createRateLimitAwareFetch({
+      modelKey: `${model.provider}:${modelId}`,
+      maxRetries: options?.maxRetries,
+      onRetry: options?.onRetry,
+    });
   switch (model.provider) {
     case 'openai': {
       const {createOpenAI} = await import('@ai-sdk/openai');
@@ -381,6 +418,7 @@ export async function resolveImageModel(
         apiKey: model.apiKey,
         baseURL: model.baseURL,
         headers: model.headers,
+        fetch: customFetch,
       });
       return provider.image(modelId);
     }
@@ -390,6 +428,7 @@ export async function resolveImageModel(
         apiKey: model.apiKey,
         baseURL: model.baseURL,
         headers: model.headers,
+        fetch: customFetch,
       });
       return provider.image(modelId);
     }

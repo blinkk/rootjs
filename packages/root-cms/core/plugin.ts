@@ -1822,6 +1822,7 @@ export function cmsPlugin(options: CMSPluginOptions): CMSPlugin {
           '/cms/api/prototypes.frame.save',
           '/cms/api/prototypes.component.save',
           '/cms/api/prototypes.ai.prepare',
+          '/cms/api/prototypes.chat.save',
         ],
         bodyParser.json({limit: '4mb'})
       );

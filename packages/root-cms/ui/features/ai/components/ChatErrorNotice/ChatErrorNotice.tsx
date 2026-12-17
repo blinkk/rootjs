@@ -11,6 +11,10 @@ export interface ChatErrorNoticeProps {
   onRetry?: () => void;
   /** Clears the error without retrying. Omit to hide the dismiss button. */
   onDismiss?: () => void;
+  /** Optional alternate model label offered for 1-click quota fallback. */
+  fallbackModelLabel?: string;
+  /** Switches to the fallback model and retries the failed turn. */
+  onRetryWithFallback?: () => void;
   /** Disables the actions while a retry is in flight. */
   busy?: boolean;
 }
@@ -33,8 +37,8 @@ export function ChatErrorNotice(props: ChatErrorNoticeProps) {
       <div className="ChatErrorNotice__message min-w-0 shrink grow basis-60 wrap-anywhere">
         <strong>Error:</strong> {props.error.message}
       </div>
-      {(props.onRetry || props.onDismiss) && (
-        <div className="ChatErrorNotice__actions ml-auto flex gap-2">
+      {(props.onRetry || props.onRetryWithFallback || props.onDismiss) && (
+        <div className="ChatErrorNotice__actions ml-auto flex flex-wrap gap-2">
           {props.onDismiss && (
             <Button
               variant="danger-subtle"
@@ -45,6 +49,18 @@ export function ChatErrorNotice(props: ChatErrorNoticeProps) {
               onClick={props.onDismiss}
             >
               Dismiss
+            </Button>
+          )}
+          {props.onRetryWithFallback && props.fallbackModelLabel && (
+            <Button
+              variant="default"
+              size="xs"
+              type="button"
+              className="ChatErrorNotice__fallbackButton"
+              disabled={props.busy}
+              onClick={props.onRetryWithFallback}
+            >
+              Try {props.fallbackModelLabel}
             </Button>
           )}
           {props.onRetry && (

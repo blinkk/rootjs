@@ -17,6 +17,11 @@ import {IconPaperclip, IconRobot, IconSend2, IconX} from '@tabler/icons-preact';
 import type {UIMessage} from 'ai';
 import {lastAssistantMessageIsCompleteWithToolCalls} from 'ai';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'preact/hooks';
+import {isTransientAiError} from '../../../../../shared/ai/errors.js';
+import {
+  type AiRateLimitRetryState,
+  formatRateLimitRetryLabel,
+} from '../../../../../shared/ai/rate-limit.js';
 import {BouncingLoader} from '../../../../components/BouncingLoader/BouncingLoader.js';
 import {Markdown} from '../../../../components/Markdown/Markdown.js';
 import {uploadFileToGCS} from '../../../../integrations/gcs.js';
@@ -134,12 +139,13 @@ export function ChatPanel(props: ChatPanelProps) {
     );
   }
 
+  const models = config!.models!;
   const defaultModel =
-    config!.models!.find((m) => m.id === config!.defaultModel) ||
-    config!.models![0];
+    models.find((m) => m.id === config!.defaultModel) || models[0];
   return (
     <ChatPanelInner
       model={defaultModel}
+      models={models}
       editModeData={props.editModeData}
       onEditModeResponse={props.onEditModeResponse}
       welcome={props.children}
@@ -149,10 +155,17 @@ export function ChatPanel(props: ChatPanelProps) {
 
 function ChatPanelInner(props: {
   model: ModelInfo;
+  models: ModelInfo[];
   editModeData?: Record<string, any> | null;
   onEditModeResponse?: (data: AiResponse) => void;
   welcome?: preact.ComponentChildren;
 }) {
+  const [activeModel, setActiveModel] = useState<ModelInfo>(props.model);
+  const activeModelRef = useRef<ModelInfo>(activeModel);
+  activeModelRef.current = activeModel;
+  const [retryState, setRetryState] = useState<AiRateLimitRetryState | null>(
+    null
+  );
   // Latest editModeData is sent on every request so the model always edits
   // against the user's current JSON (including any manual tweaks made
   // mid-conversation in the JSON tab).
@@ -166,15 +179,16 @@ function ChatPanelInner(props: {
   const transport = useMemo(
     () =>
       createClientChatTransport({
-        loadTurnConfig: async () => {
+        loadTurnConfig: async (abortSignal) => {
           const res = await fetch('/cms/api/ai.edit.prepare', {
             method: 'POST',
             credentials: 'include',
             headers: {'content-type': 'application/json'},
             body: JSON.stringify({
-              modelId: props.model.id,
+              modelId: activeModelRef.current.id,
               editData: editDataRef.current,
             }),
+            ...(abortSignal ? {signal: abortSignal} : {}),
           });
           const data = await res.json();
           if (!res.ok || !data.success) {
@@ -192,8 +206,9 @@ function ChatPanelInner(props: {
           model.capabilities.tools
             ? {...createReadOnlyClientCmsTools(), ...createClientGoogleTools()}
             : {},
+        onRetryStatus: setRetryState,
       }),
-    [props.model.id]
+    []
   );
 
   const onResponseRef = useRef(props.onEditModeResponse);
@@ -230,6 +245,17 @@ function ChatPanelInner(props: {
   });
 
   const isStreaming = status === 'streaming' || status === 'submitted';
+
+  useEffect(() => {
+    if (!isStreaming) {
+      setRetryState(null);
+    }
+  }, [isStreaming]);
+
+  const fallbackModel =
+    error && isTransientAiError(error)
+      ? props.models.find((m) => m.id !== activeModel.id)
+      : undefined;
 
   // Whenever the latest assistant message changes, try to extract a
   // proposed JSON object from its text and bubble it up to the modal.
@@ -270,6 +296,7 @@ function ChatPanelInner(props: {
       <ChatTranscript
         messages={messages}
         isStreaming={isStreaming}
+        retryState={retryState}
         welcome={props.welcome}
       />
       {error && (
@@ -277,12 +304,23 @@ function ChatPanelInner(props: {
           className="AiEditModal__ChatPanel__error my-2 shrink-0"
           error={error}
           busy={isStreaming}
+          fallbackModelLabel={fallbackModel?.label}
+          onRetryWithFallback={
+            fallbackModel
+              ? () => {
+                  activeModelRef.current = fallbackModel;
+                  setActiveModel(fallbackModel);
+                  clearError();
+                  void regenerate();
+                }
+              : undefined
+          }
           onRetry={() => regenerate()}
           onDismiss={clearError}
         />
       )}
       <ChatComposer
-        canAttach={props.model.capabilities.attachments}
+        canAttach={activeModel.capabilities.attachments}
         isStreaming={isStreaming}
         onStop={stop}
         onSend={async (text, attachments) => {
@@ -317,9 +355,18 @@ const TRANSCRIPT_CLASSES =
 function ChatTranscript(props: {
   messages: UIMessage[];
   isStreaming: boolean;
+  retryState?: AiRateLimitRetryState | null;
   welcome?: preact.ComponentChildren;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!props.retryState) {
+      return;
+    }
+    const id = window.setInterval(() => setTick((n) => n + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [props.retryState]);
   useEffect(() => {
     const el = ref.current;
     if (el) {
@@ -360,8 +407,17 @@ function ChatTranscript(props: {
           <MessageView key={m.id} message={m} />
         ))}
         {props.isStreaming && (
-          <div className="RootAIChat__streamingIndicator mt-2 pl-11">
+          <div className="RootAIChat__streamingIndicator mt-2 flex items-center gap-2.5 pl-11">
             <BouncingLoader size={6} />
+            {props.retryState && (
+              <span
+                className="text-xs text-muted"
+                role="status"
+                aria-live="polite"
+              >
+                {formatRateLimitRetryLabel(props.retryState)}
+              </span>
+            )}
           </div>
         )}
       </div>

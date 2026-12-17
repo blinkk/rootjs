@@ -75,9 +75,10 @@ export const PROTOTYPE_AI_SKILLS: SerializedAiSkill[] = [
       'Address every open comment thread on the selected frame (or active page if no frame is selected).',
       '1. Call `board_overview` and `frame_comments_list` to read all open comments, including their `anchorLabel`, `blockKey`, and reply history.',
       '2. If no open comments exist, tell the user concisely and ask what they would like to change.',
-      '3. Decide whether to update the selected frame in place via `frame_edit` or fork a new comparison frame via `frame_duplicate` + `frame_edit` (prefer updating in place for targeted fixes, and forking when comments request a major structural exploration or when the user asks to preserve the original).',
-      '4. Ensure every open comment is reflected in the updated blocks and copy, respecting the board theme tokens and reusing existing site components where appropriate.',
-      '5. Summarize each comment addressed and what changed in the frame.',
+      '3. Call `frame_get` (passing target `blockKeys` when comments target specific blocks) so you inspect the exact current HTML before editing.',
+      '4. Decide whether to update the selected frame in place via `frame_edit` or fork a new comparison frame via `frame_duplicate` + `frame_edit` (prefer updating in place for targeted fixes, and forking when comments request a major structural exploration or when the user asks to preserve the original). Prefer `replacements` on `frame_edit` `update` for surgical copy/style adjustments.',
+      '5. Ensure every open comment is reflected in the updated blocks and copy, respecting the board theme tokens and reusing existing site components where appropriate.',
+      '6. Summarize each comment addressed and what changed in the frame.',
     ].join('\n'),
   },
   {
@@ -127,6 +128,11 @@ export type FrameBlockOperation =
       label?: string;
       proposed?: boolean;
       html?: string;
+      /**
+       * Optional exact substring replacements applied sequentially to the
+       * block's existing `html` when `html` is not replaced wholesale.
+       */
+      replacements?: Array<{oldHtml: string; newHtml: string}>;
       css?: string;
     }
   | {
@@ -488,13 +494,32 @@ export function applyFrameBlockOperations(
           changedBlockLabels,
         };
       }
+      let nextHtml =
+        operation.html !== undefined ? operation.html : existing.html;
+      if (
+        operation.html === undefined &&
+        Array.isArray(operation.replacements) &&
+        operation.replacements.length > 0
+      ) {
+        for (const patch of operation.replacements) {
+          if (!patch.oldHtml || !nextHtml.includes(patch.oldHtml)) {
+            return {
+              ok: false,
+              blocks: map,
+              error: `Substring not found in block "${operation.blockKey}": ${truncateText(patch.oldHtml || '(empty)', 80)}`,
+              changedBlockLabels,
+            };
+          }
+          nextHtml = nextHtml.replace(patch.oldHtml, patch.newHtml);
+        }
+      }
       const next: PrototypeBlock = {
         ...existing,
         ...(operation.component !== undefined
           ? {component: operation.component}
           : {}),
         ...(operation.label !== undefined ? {label: operation.label} : {}),
-        ...(operation.html !== undefined ? {html: operation.html} : {}),
+        html: nextHtml,
         ...(operation.css !== undefined ? {css: operation.css} : {}),
       };
       if (operation.proposed !== undefined) {
@@ -712,7 +737,28 @@ const frameBlockOperationSchema = z.discriminatedUnion('op', [
     component: z.string().optional(),
     label: z.string().optional(),
     proposed: z.boolean().optional(),
-    html: z.string().optional(),
+    html: z
+      .string()
+      .optional()
+      .describe(
+        'Full replacement HTML for the block. Omit when using `replacements`.'
+      ),
+    replacements: z
+      .array(
+        z.object({
+          oldHtml: z
+            .string()
+            .min(1)
+            .describe('Exact substring in the current block HTML to replace.'),
+          newHtml: z
+            .string()
+            .describe('Replacement HTML snippet (may be empty to delete).'),
+        })
+      )
+      .optional()
+      .describe(
+        'Targeted substring patches on the existing block HTML (much faster than rewriting full `html` for copy or class tweaks).'
+      ),
     css: z.string().optional(),
   }),
   z.object({
@@ -1025,6 +1071,78 @@ export function createPrototypeAiTools(backend: PrototypeToolBackend): ToolSet {
       },
     }),
 
+    frame_get: tool({
+      description:
+        'Read the rendered HTML and optional CSS of an existing frame on the ' +
+        'board (defaults to the currently selected frame). Pass `blockKeys` to ' +
+        'inspect only specific block(s) (e.g. just the hero block) before ' +
+        'editing copy or layout with `frame_edit`.',
+      inputSchema: z.object({
+        frameId: z
+          .string()
+          .optional()
+          .describe(
+            'Id of the frame to read; defaults to the currently selected frame.'
+          ),
+        blockKeys: z
+          .array(z.string())
+          .optional()
+          .describe(
+            'Optional subset of block keys to return instead of every block on the frame.'
+          ),
+      }),
+      execute: async ({frameId, blockKeys}) => {
+        const state = getEffectiveState();
+        const targetId =
+          frameId ||
+          state.selectedFrameId ||
+          state.frames.find((f) => f.pageId === state.activePageId)?.id;
+        if (!targetId) {
+          return {
+            found: false,
+            error: 'No frame exists on the active page yet.',
+          };
+        }
+        const frame = state.frames.find((f) => f.id === targetId);
+        if (!frame) {
+          return {
+            found: false,
+            error: `Frame "${targetId}" not found.`,
+          };
+        }
+        const filterSet =
+          Array.isArray(blockKeys) && blockKeys.length > 0
+            ? new Set(blockKeys)
+            : null;
+        const ordered = getOrderedBlocks(frame.blocks);
+        const blocks = (
+          filterSet ? ordered.filter(({key}) => filterSet.has(key)) : ordered
+        ).map(({key, block}) => ({
+          key,
+          component: block.component,
+          label: block.label,
+          proposed: Boolean(block.proposed),
+          html: block.html,
+          ...(block.css ? {css: block.css} : {}),
+        }));
+        return {
+          found: true,
+          frame: {
+            id: frame.id,
+            pageId: frame.pageId,
+            title: frame.title,
+            width: frame.width,
+            allBlockKeys: ordered.map(({key, block}) => ({
+              key,
+              component: block.component,
+              label: block.label,
+            })),
+            blocks,
+          },
+        };
+      },
+    }),
+
     components_list: tool({
       description:
         'Return a compact index of existing project site component schemas ' +
@@ -1134,7 +1252,6 @@ export function createPrototypeAiTools(backend: PrototypeToolBackend): ToolSet {
         return {
           theme: state.board.theme,
           defaultTheme: context.defaultTheme,
-          styleExcerpts: context.styleExcerpts || [],
           components: inspected,
         };
       },
@@ -1788,17 +1905,118 @@ export function createPrototypeAiTools(backend: PrototypeToolBackend): ToolSet {
   };
 }
 
+/** Optional context passed when formatting a tool call status label. */
+export interface PrototypeToolLabelOptions {
+  /** AI SDK tool part state (`input-streaming`, `input-available`, etc.). */
+  state?: string;
+  /** Current frames on the board, used to resolve frame titles and block labels. */
+  frames?: PrototypeFrame[];
+}
+
+/** Counts streamed HTML/CSS characters across partial tool arguments. */
+function countStreamedMarkupChars(
+  input: Record<string, any> | undefined
+): number {
+  if (!input || typeof input !== 'object') {
+    return 0;
+  }
+  let total = 0;
+  if (typeof input.defaultHtml === 'string') {
+    total += input.defaultHtml.length;
+  }
+  if (typeof input.html === 'string') {
+    total += input.html.length;
+  }
+  if (typeof input.css === 'string') {
+    total += input.css.length;
+  }
+  if (Array.isArray(input.blocks)) {
+    for (const block of input.blocks) {
+      if (block && typeof block === 'object') {
+        if (typeof block.html === 'string') total += block.html.length;
+        if (typeof block.css === 'string') total += block.css.length;
+      }
+    }
+  }
+  if (Array.isArray(input.operations)) {
+    for (const op of input.operations) {
+      if (!op || typeof op !== 'object') continue;
+      if (typeof op.html === 'string') total += op.html.length;
+      if (typeof op.css === 'string') total += op.css.length;
+      if (op.block && typeof op.block === 'object') {
+        if (typeof op.block.html === 'string') total += op.block.html.length;
+        if (typeof op.block.css === 'string') total += op.block.css.length;
+      }
+      if (Array.isArray(op.replacements)) {
+        for (const r of op.replacements) {
+          if (r && typeof r.newHtml === 'string') total += r.newHtml.length;
+        }
+      }
+      if (Array.isArray(op.blocks)) {
+        for (const b of op.blocks) {
+          if (b && typeof b.html === 'string') total += b.html.length;
+        }
+      }
+    }
+  }
+  return total;
+}
+
+/** Formats a byte/char count compactly (e.g. ` (3.4 KB)`) once >= 400 chars. */
+function formatMarkupSizeSuffix(chars: number): string {
+  if (chars < 400) {
+    return '';
+  }
+  return ` (${(chars / 1000).toFixed(1)} KB)`;
+}
+
+/** Looks up a block's human label on `frames` given `frameId` and `blockKey`. */
+function lookupBlockLabel(
+  frames: PrototypeFrame[] | undefined,
+  frameId: string | undefined,
+  blockKey: string | undefined
+): string | undefined {
+  if (!frames || !blockKey) {
+    return undefined;
+  }
+  const candidates = frameId ? frames.filter((f) => f.id === frameId) : frames;
+  for (const frame of candidates) {
+    const entry = frame.blocks?.[blockKey];
+    if (entry && !Array.isArray(entry) && typeof entry.label === 'string') {
+      return entry.label;
+    }
+  }
+  return undefined;
+}
+
 /**
  * Formats a concise, present-participle live status label for a prototype AI
  * tool call while it is streaming or executing in the UI.
  */
 export function prettyPrototypeToolLabel(
   toolName: string,
-  input: Record<string, any> | undefined
+  input: Record<string, any> | undefined,
+  options?: PrototypeToolLabelOptions
 ): string {
+  const isSaving = options?.state === 'input-available';
+  const sizeSuffix = !isSaving
+    ? formatMarkupSizeSuffix(countStreamedMarkupChars(input))
+    : '';
+
   switch (toolName) {
     case 'board_overview':
       return 'Reading board overview…';
+    case 'frame_get': {
+      const keys = Array.isArray(input?.blockKeys) ? input.blockKeys : [];
+      if (keys.length === 1) {
+        const label =
+          lookupBlockLabel(options?.frames, input?.frameId, keys[0]) || keys[0];
+        return `Reading ${label}…`;
+      }
+      const frameTitle =
+        options?.frames?.find((f) => f.id === input?.frameId)?.title || '';
+      return frameTitle ? `Reading ${frameTitle}…` : 'Reading frame markup…';
+    }
     case 'board_set_thumbnail':
       return input?.thumbnail
         ? 'Updating board thumbnail…'
@@ -1814,22 +2032,43 @@ export function prettyPrototypeToolLabel(
     case 'component_save_spec': {
       const label = input?.label || input?.name;
       if (input?.origin === 'proposed') {
-        return label ? `Proposing ${label}…` : 'Proposing component…';
+        return label
+          ? `${isSaving ? 'Saving proposed' : 'Proposing'} ${label}${sizeSuffix}…`
+          : `Proposing component${sizeSuffix}…`;
       }
-      return label ? `Saving ${label}…` : 'Saving component…';
+      return label
+        ? `Saving ${label}${sizeSuffix}…`
+        : `Saving component${sizeSuffix}…`;
     }
-    case 'frame_create':
+    case 'frame_create': {
+      const blocks = Array.isArray(input?.blocks) ? input.blocks : [];
+      const latestBlock = blocks[blocks.length - 1];
+      const latestLabel = latestBlock?.label || latestBlock?.component;
+      const verb = isSaving ? 'Saving frame' : 'Creating frame';
+      if (input?.title && latestLabel && !isSaving) {
+        return `${verb} ${input.title} — ${latestLabel}${sizeSuffix}…`;
+      }
       return input?.title
-        ? `Creating frame ${input.title}…`
-        : 'Creating frame…';
+        ? `${verb} ${input.title}${sizeSuffix}…`
+        : `${verb}${latestLabel ? ` — ${latestLabel}` : ''}${sizeSuffix}…`;
+    }
     case 'frame_duplicate':
       return input?.title
-        ? `Duplicating frame ${input.title}…`
+        ? `${isSaving ? 'Saving duplicate' : 'Duplicating frame'} ${input.title}…`
         : 'Duplicating frame…';
     case 'frame_edit': {
       const ops = Array.isArray(input?.operations) ? input.operations : [];
-      const firstLabel = ops[0]?.label || ops[0]?.block?.label || input?.title;
-      return firstLabel ? `Editing ${firstLabel}…` : 'Editing frame…';
+      const latestOp = ops[ops.length - 1] || ops[0];
+      const targetLabel =
+        latestOp?.label ||
+        latestOp?.block?.label ||
+        lookupBlockLabel(options?.frames, input?.frameId, latestOp?.blockKey) ||
+        latestOp?.blockKey ||
+        input?.title;
+      const verb = isSaving ? 'Saving' : 'Editing';
+      return targetLabel
+        ? `${verb} ${targetLabel}${sizeSuffix}…`
+        : `${verb} frame${sizeSuffix}…`;
     }
     case 'annotation_add':
       return input?.kind === 'label' ? 'Adding label…' : 'Adding note…';
@@ -1837,17 +2076,122 @@ export function prettyPrototypeToolLabel(
       return 'Reading open comments…';
     case 'collections_list':
       return 'Listing CMS collections…';
-    case 'docs_list':
-      return input?.collection
-        ? `Listing ${input.collection} documents…`
-        : 'Listing CMS documents…';
+    case 'docs_list': {
+      const col = input?.collectionId || input?.collection;
+      return col ? `Listing ${col} documents…` : 'Listing CMS documents…';
+    }
     case 'doc_get':
       return input?.docId ? `Reading ${input.docId}…` : 'Reading CMS document…';
-    case 'schema_get':
-      return input?.collection
-        ? `Reading ${input.collection} schema…`
-        : 'Reading collection schema…';
+    case 'schema_get': {
+      const col = input?.collectionId || input?.collection;
+      return col ? `Reading ${col} schema…` : 'Reading collection schema…';
+    }
     default:
       return `Running ${toolName}…`;
+  }
+}
+
+/**
+ * Formats a concise past-tense summary for a completed prototype AI tool step
+ * so the user sees a clear breadcrumb trail of actions taken during the turn.
+ */
+export function prettyPrototypeToolDoneLabel(
+  toolName: string,
+  input: Record<string, any> | undefined,
+  output: Record<string, any> | undefined,
+  options?: PrototypeToolLabelOptions
+): string {
+  switch (toolName) {
+    case 'board_overview':
+      return 'Read board overview';
+    case 'frame_get': {
+      const blocks = Array.isArray(output?.frame?.blocks)
+        ? output.frame.blocks
+        : [];
+      if (blocks.length === 1 && blocks[0]?.label) {
+        return `Read ${blocks[0].label}`;
+      }
+      const title = output?.frame?.title;
+      return title ? `Read ${title}` : 'Read frame markup';
+    }
+    case 'board_set_thumbnail':
+      return input?.thumbnail
+        ? 'Updated board thumbnail'
+        : 'Cleared board thumbnail';
+    case 'components_list':
+      return 'Listed site components';
+    case 'component_inspect': {
+      const names = Array.isArray(input?.names) ? input.names.slice(0, 3) : [];
+      return names.length > 0
+        ? `Inspected ${names.join(', ')}`
+        : 'Inspected components';
+    }
+    case 'component_save_spec': {
+      const label = output?.spec?.label || input?.label || input?.name;
+      if ((output?.spec?.origin || input?.origin) === 'proposed') {
+        return label ? `Proposed ${label}` : 'Proposed component';
+      }
+      return label ? `Saved ${label} spec` : 'Saved component spec';
+    }
+    case 'frame_create': {
+      const title = output?.frame?.title || input?.title;
+      const blockCount = Array.isArray(output?.frame?.blocks)
+        ? output.frame.blocks.length
+        : 0;
+      const suffix = blockCount > 0 ? ` (${blockCount} blocks)` : '';
+      return title ? `Created ${title}${suffix}` : `Created frame${suffix}`;
+    }
+    case 'frame_duplicate': {
+      const title = output?.frame?.title || input?.title;
+      return title ? `Duplicated ${title}` : 'Duplicated frame';
+    }
+    case 'frame_edit': {
+      const ops = Array.isArray(input?.operations) ? input.operations : [];
+      const firstOp = ops[0];
+      const targetLabel =
+        ops.length === 1
+          ? firstOp?.label ||
+            firstOp?.block?.label ||
+            lookupBlockLabel(
+              options?.frames,
+              input?.frameId,
+              firstOp?.blockKey
+            ) ||
+            firstOp?.blockKey
+          : undefined;
+      if (targetLabel) {
+        return `Updated ${targetLabel}`;
+      }
+      if (ops.length > 1) {
+        return `Updated ${ops.length} blocks${output?.frame?.title ? ` in ${output.frame.title}` : ''}`;
+      }
+      return output?.frame?.title
+        ? `Updated ${output.frame.title}`
+        : 'Updated frame';
+    }
+    case 'annotation_add':
+      return (output?.annotation?.kind || input?.kind) === 'label'
+        ? 'Added section label'
+        : 'Added note';
+    case 'frame_comments_list': {
+      const count = typeof output?.count === 'number' ? output.count : null;
+      return count !== null
+        ? `Read ${count} open ${count === 1 ? 'comment' : 'comments'}`
+        : 'Read open comments';
+    }
+    case 'collections_list':
+      return 'Listed CMS collections';
+    case 'docs_list': {
+      const col = input?.collectionId || input?.collection;
+      return col ? `Listed ${col} documents` : 'Listed CMS documents';
+    }
+    case 'doc_get':
+      return input?.docId ? `Read ${input.docId}` : 'Read CMS document';
+    case 'schema_get': {
+      const col = input?.collectionId || input?.collection;
+      return col ? `Read ${col} schema` : 'Read collection schema';
+    }
+    default:
+      return `Completed ${toolName}`;
   }
 }

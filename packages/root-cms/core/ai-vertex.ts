@@ -22,6 +22,7 @@ import {
   resolveImageModel,
   testHasAuthorizationHeader,
 } from '../shared/ai/models.js';
+import {createRateLimitAwareFetch} from '../shared/ai/rate-limit.js';
 
 /** OAuth scope required by the Vertex AI API. */
 const VERTEX_AI_SCOPE = 'https://www.googleapis.com/auth/cloud-platform';
@@ -139,13 +140,17 @@ export async function resolveServerImageModel(
       throw toCredentialsError(model, err);
     }
   }
+  const modelId = model.modelId || model.id;
   const provider = createVertex({
     apiKey: model.apiKey,
     project,
     location: model.location || DEFAULT_VERTEX_LOCATION,
     baseURL: model.baseURL,
     headers: model.headers,
+    fetch: createRateLimitAwareFetch({
+      modelKey: `google-vertex:${modelId}`,
+    }),
     googleAuthOptions: {scopes: [VERTEX_AI_SCOPE]},
   });
-  return provider.image(model.modelId || model.id);
+  return provider.image(modelId);
 }
