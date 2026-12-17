@@ -52,6 +52,10 @@ import {
   testClientModelExpired,
   type SerializedClientModel,
 } from '../../../../../shared/ai/models.js';
+import {
+  type AiRateLimitRetryState,
+  formatRateLimitRetryLabel,
+} from '../../../../../shared/ai/rate-limit.js';
 import {BouncingLoader} from '../../../../components/BouncingLoader/BouncingLoader.js';
 import {JsDiff} from '../../../../components/JsDiff/JsDiff.js';
 import {Markdown} from '../../../../components/Markdown/Markdown.js';
@@ -1363,6 +1367,10 @@ function ChatPane(props: {
   // `ai.chat.prepare` call supplies the system prompt + selected model's
   // connection config (cached per model/mode/doc until any short-lived
   // credentials it carries expire).
+  const [retryState, setRetryState] = useState<AiRateLimitRetryState | null>(
+    null
+  );
+
   const transport = useMemo(
     () =>
       createClientChatTransport({
@@ -1432,6 +1440,7 @@ function ChatPane(props: {
           };
         },
         onFinish: persistChat,
+        onRetryStatus: setRetryState,
       }),
     [persistChat]
   );
@@ -1466,6 +1475,12 @@ function ChatPane(props: {
   });
 
   const isStreaming = status === 'streaming' || status === 'submitted';
+
+  useEffect(() => {
+    if (!isStreaming) {
+      setRetryState(null);
+    }
+  }, [isStreaming]);
 
   const send = async (text: string, attachments: AttachmentPreview[] = []) => {
     if (!text && attachments.length === 0) {
@@ -1508,6 +1523,7 @@ function ChatPane(props: {
       <ChatTranscript
         messages={messages}
         isStreaming={isStreaming}
+        retryState={retryState}
         emptyMessage={!props.model ? 'Select a model to start.' : undefined}
         suggestedPrompts={props.model ? props.suggestedPrompts : undefined}
         onSelectSuggestedPrompt={(text) => send(text)}
@@ -1551,12 +1567,21 @@ function ChatPane(props: {
 function ChatTranscript(props: {
   messages: UIMessage[];
   isStreaming: boolean;
+  retryState?: AiRateLimitRetryState | null;
   emptyMessage?: string;
   suggestedPrompts?: string[];
   onSelectSuggestedPrompt?: (text: string) => void;
   toolApprovals?: ToolApprovalControls;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!props.retryState) {
+      return;
+    }
+    const id = window.setInterval(() => setTick((n) => n + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [props.retryState]);
   useEffect(() => {
     const el = ref.current;
     if (el) {
@@ -1634,8 +1659,17 @@ function ChatTranscript(props: {
           />
         ))}
         {props.isStreaming && (
-          <div className="RootAIChat__streamingIndicator mt-2 pl-11">
+          <div className="RootAIChat__streamingIndicator mt-2 flex items-center gap-2.5 pl-11">
             <BouncingLoader size={6} />
+            {props.retryState && (
+              <span
+                className="text-xs text-muted"
+                role="status"
+                aria-live="polite"
+              >
+                {formatRateLimitRetryLabel(props.retryState)}
+              </span>
+            )}
           </div>
         )}
       </div>

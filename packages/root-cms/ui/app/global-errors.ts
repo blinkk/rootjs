@@ -58,6 +58,14 @@ export function installGlobalErrorHandlers() {
     'unhandledrejection',
     (event: PromiseRejectionEvent) => {
       const err = event.reason;
+      if (
+        err &&
+        typeof err === 'object' &&
+        (err as {name?: unknown}).name === 'AbortError'
+      ) {
+        event.preventDefault();
+        return;
+      }
       if (testIsIgnored(errorMessage(err))) {
         return;
       }

@@ -45,15 +45,49 @@ import {
   listReleases as cmsListReleases,
 } from '../../../releases/release.js';
 
+/** Options for {@link createClientCmsToolBackend}. */
+export interface ClientCmsToolBackendOptions {
+  /**
+   * Strips `@<field>` per-locale translation metadata maps from `doc_get` so
+   * UX prototyping turns on multi-locale sites only send default-locale copy.
+   */
+  stripLocalizedMetadata?: boolean;
+}
+
+/** Recursively strips `@<field>` localization metadata keys from unmarshalled data. */
+function stripAtMetadataKeys(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripAtMetadataKeys(item));
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (k.startsWith('@')) {
+        continue;
+      }
+      out[k] = stripAtMetadataKeys(v);
+    }
+    return out;
+  }
+  return value;
+}
+
 /** Shapes a raw Firestore CMS doc into the model-ready tool doc. */
-function shapeDoc(docId: string, raw: CMSDoc): CmsToolDoc {
+function shapeDoc(
+  docId: string,
+  raw: CMSDoc,
+  options?: ClientCmsToolBackendOptions
+): CmsToolDoc {
   const {collection, slug} = parseDocId(docId);
+  const unmarshalledFields = unmarshalData((raw as any).fields || {});
   return {
     id: (raw as any).id || docId,
     collection: (raw as any).collection || collection,
     slug: (raw as any).slug || slug,
     sys: unmarshalData((raw as any).sys || {}),
-    fields: unmarshalData((raw as any).fields || {}),
+    fields: options?.stripLocalizedMetadata
+      ? (stripAtMetadataKeys(unmarshalledFields) as Record<string, unknown>)
+      : unmarshalledFields,
   };
 }
 
@@ -88,7 +122,9 @@ export function shapeRelease(release: Release): CmsToolRelease {
  * Builds a `CmsToolReadBackend` backed by the Firebase web SDK and the CMS UI
  * context (`window.__ROOT_CTX`).
  */
-export function createClientCmsToolBackend(): CmsToolReadBackend {
+export function createClientCmsToolBackend(
+  options?: ClientCmsToolBackendOptions
+): CmsToolReadBackend {
   return {
     async listCollections() {
       const collections = window.__ROOT_CTX.collections || {};
@@ -124,12 +160,12 @@ export function createClientCmsToolBackend(): CmsToolReadBackend {
 
     async getDoc(docId, {mode}) {
       const raw = await cmsReadDocVersion(docId, mode);
-      return raw ? shapeDoc(docId, raw) : null;
+      return raw ? shapeDoc(docId, raw, options) : null;
     },
 
     async getDocVersion(docId, versionId) {
       const raw = await cmsReadDocVersion(docId, versionId);
-      return raw ? shapeDoc(docId, raw) : null;
+      return raw ? shapeDoc(docId, raw, options) : null;
     },
 
     async listVersions(docId, {limit}) {
@@ -176,7 +212,9 @@ export function createClientCmsTools(): ToolSet {
   return createCmsTools(createClientCmsToolBackend());
 }
 
-/** Read-only CMS tool set (used by the "Edit with AI" diff-viewer flow). */
-export function createReadOnlyClientCmsTools(): ToolSet {
-  return createReadOnlyCmsTools(createClientCmsToolBackend());
+/** Read-only CMS tool set (used by the "Edit with AI" diff-viewer and prototype flows). */
+export function createReadOnlyClientCmsTools(
+  options?: ClientCmsToolBackendOptions
+): ToolSet {
+  return createReadOnlyCmsTools(createClientCmsToolBackend(options));
 }
