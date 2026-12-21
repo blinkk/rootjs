@@ -5,9 +5,15 @@ import {errorMessage, showErrorNotification} from '../utils/notifications.js';
  * Errors that are noisy, unactionable, or not ours. `ResizeObserver loop`
  * warnings are fired by browsers during normal layout thrash and are harmless;
  * a bare "Script error." is what cross-origin scripts report and carries no
- * detail worth surfacing.
+ * detail worth surfacing; `auth/network-request-failed` is thrown by Firebase
+ * Auth during background token refreshes when a browser is briefly offline or
+ * waking from sleep and recovers automatically.
  */
-const IGNORED_PATTERNS = [/^ResizeObserver loop/i, /^Script error\.?$/i];
+const IGNORED_PATTERNS = [
+  /^ResizeObserver loop/i,
+  /^Script error\.?$/i,
+  /^auth\/network-request-failed\b/i,
+];
 
 function testIsIgnored(message: string): boolean {
   return IGNORED_PATTERNS.some((pattern) => pattern.test(message.trim()));

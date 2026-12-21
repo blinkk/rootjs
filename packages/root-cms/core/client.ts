@@ -84,7 +84,11 @@ import {
   marshalFieldsForStorage,
   prepareFieldsForWrite,
 } from './doc-normalize.js';
-import {toErrorReport} from './error-logs.js';
+import {
+  formatErrorLogLine,
+  isAlreadyExistsError,
+  toErrorReport,
+} from './error-logs.js';
 import {CMSPlugin} from './plugin.js';
 import {
   clearReadCaches,
@@ -3739,21 +3743,29 @@ export class RootCMSClient {
 
   /**
    * Saves an error report from the CMS UI to the database, so a developer can
-   * look it up by the id shown to the user. The report is also written to the
-   * server logs.
+   * look it up by the id shown to the user. A single-line summary is also
+   * written to the server logs. Duplicate ids are ignored so retried requests
+   * stay idempotent without overwriting the existing report.
    */
   async logError(report: ErrorReport) {
     const docRef = this.db.doc(
       `Projects/${this.projectId}/ErrorLogs/${report.id}`
     );
     // Use `create()` so a report can't overwrite an existing one.
-    await docRef.create({
-      ...report,
-      timestamp: Timestamp.fromMillis(report.timestamp),
-    });
-    console.error(
-      `[${report.timestamp}] cms ui error ${report.id} (${report.by || 'unknown user'}): ${report.message}\n${report.stack || ''}`
-    );
+    try {
+      await docRef.create({
+        ...report,
+        timestamp: Timestamp.fromMillis(report.timestamp),
+      });
+    } catch (err) {
+      if (isAlreadyExistsError(err)) {
+        return;
+      }
+      throw err;
+    }
+    // Log a single-line summary to stdout rather than a raw multiline stack on
+    // stderr, so browser errors are not reported as server crashes.
+    console.log(formatErrorLogLine(report));
   }
 
   /**

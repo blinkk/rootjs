@@ -1125,4 +1125,91 @@ describe('RootCMSClient Validation', () => {
       expect((clientC.db as any).getAll).not.toHaveBeenCalled();
     });
   });
+
+  describe('logError', () => {
+    const sampleReport = {
+      id: 'abc123',
+      source: 'unhandledrejection' as const,
+      message: 'boom\n    at forged (fake.js:1:1)',
+      stack: 'Error: boom\n    at ui/app.ts:3:5',
+      url: 'https://example.com/cms',
+      timestamp: 1700000000000,
+      by: 'user@example.com',
+    };
+
+    function makeClientWithCreate(create: ReturnType<typeof vi.fn>) {
+      const set = vi.fn();
+      const doc = vi.fn(() => ({create, set}));
+      const rootConfig: any = {
+        ...mockRootConfig,
+        plugins: [
+          {
+            ...(mockRootConfig.plugins![0] as any),
+            getFirestore: () => ({doc}),
+          },
+        ],
+      };
+      return {rootConfig, doc, set};
+    }
+
+    it('creates the report and logs a single-line summary to stdout', async () => {
+      const {RootCMSClient} = await import('./client.js');
+      const create = vi.fn().mockResolvedValue(undefined);
+      const {rootConfig, doc} = makeClientWithCreate(create);
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const client = new RootCMSClient(rootConfig);
+        await client.logError(sampleReport);
+        expect(doc).toHaveBeenCalledWith(
+          'Projects/test-project/ErrorLogs/abc123'
+        );
+        expect(create).toHaveBeenCalledTimes(1);
+        expect(logSpy).toHaveBeenCalledWith(
+          '[1700000000000] cms ui error abc123 (user@example.com): boom     at forged (fake.js:1:1)'
+        );
+        expect(errorSpy).not.toHaveBeenCalled();
+      } finally {
+        logSpy.mockRestore();
+        errorSpy.mockRestore();
+      }
+    });
+
+    it('ignores ALREADY_EXISTS without overwriting or logging', async () => {
+      const {RootCMSClient} = await import('./client.js');
+      const create = vi
+        .fn()
+        .mockRejectedValue(
+          Object.assign(new Error('6 ALREADY_EXISTS'), {code: 6})
+        );
+      const {rootConfig, set} = makeClientWithCreate(create);
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const client = new RootCMSClient(rootConfig);
+        await expect(client.logError(sampleReport)).resolves.toBeUndefined();
+        expect(set).not.toHaveBeenCalled();
+        expect(logSpy).not.toHaveBeenCalled();
+        expect(errorSpy).not.toHaveBeenCalled();
+      } finally {
+        logSpy.mockRestore();
+        errorSpy.mockRestore();
+      }
+    });
+
+    it('rethrows other Firestore errors', async () => {
+      const {RootCMSClient} = await import('./client.js');
+      const failure = Object.assign(new Error('13 INTERNAL'), {code: 13});
+      const create = vi.fn().mockRejectedValue(failure);
+      const {rootConfig} = makeClientWithCreate(create);
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      try {
+        const client = new RootCMSClient(rootConfig);
+        await expect(client.logError(sampleReport)).rejects.toBe(failure);
+        expect(logSpy).not.toHaveBeenCalled();
+      } finally {
+        logSpy.mockRestore();
+      }
+    });
+  });
 });
