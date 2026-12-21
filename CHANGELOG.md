@@ -6,6 +6,10 @@ are documented in this file.
 
 <!-- releases -->
 
+## 4.9.3 (2026-12-21)
+
+- **root-cms**: make CMS UI error logs idempotent and single-line ([#1722](https://github.com/blinkk/rootjs/pull/1722))
+
 ## 4.9.2 (2026-12-16)
 
 - **root-cms**: add AI harnesses guide, developer docs, and permissions skill ([#1716](https://github.com/blinkk/rootjs/pull/1716))
