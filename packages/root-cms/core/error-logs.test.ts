@@ -3,8 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {build} from 'esbuild';
-import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {normalizeErrorReport, resolveStack} from './error-logs.js';
+import {afterAll, beforeAll, describe, expect, it, vi} from 'vitest';
+import {
+  formatErrorLogLine,
+  isAlreadyExistsError,
+  normalizeErrorReport,
+  resolveStack,
+} from './error-logs.js';
 
 describe('resolveStack', () => {
   let tmpDir: string;
@@ -65,12 +70,31 @@ describe('resolveStack', () => {
   });
 
   it('leaves frames it cannot resolve as-is', () => {
-    const stack = [
-      'Error: boom',
-      '    at a (https://example.com/static/site.js:1:10)',
-      '    at b (https://example.com/cms/static/missing.js:1:10)',
-    ].join('\n');
-    expect(resolveStack(stack, staticDir)).toBe(stack);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const longFile = `${'a'.repeat(300)}.js`;
+      const stack = [
+        'Error: boom',
+        '    at a (https://example.com/static/site.js:1:10)',
+        '    at b (https://example.com/cms/static/missing.js:1:10)',
+        `    at c (https://example.com/cms/static/${longFile}:1:10)`,
+      ].join('\n');
+      expect(resolveStack(stack, staticDir)).toBe(stack);
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('does not cache missing source maps', () => {
+    const frame = `    at a (https://example.com/cms/static/late.js:1:${throwColumn})`;
+    expect(resolveStack(frame, staticDir)).toBe(frame);
+
+    fs.copyFileSync(
+      path.join(staticDir, 'app.js.map'),
+      path.join(staticDir, 'late.js.map')
+    );
+    expect(resolveStack(frame, staticDir)).toBe('    at a (ui/app.ts:3:5)');
   });
 });
 
@@ -78,6 +102,11 @@ describe('normalizeErrorReport', () => {
   it('rejects reports without a valid id or message', () => {
     expect(normalizeErrorReport({id: 'abc', message: ''})).toBeNull();
     expect(normalizeErrorReport({id: '../abc', message: 'boom'})).toBeNull();
+    expect(normalizeErrorReport({id: '__name__', message: 'boom'})).toBeNull();
+    expect(normalizeErrorReport({id: '____', message: 'boom'})).toBeNull();
+    expect(normalizeErrorReport({id: '__abc', message: 'boom'})?.id).toBe(
+      '__abc'
+    );
     expect(normalizeErrorReport(null)).toBeNull();
   });
 
@@ -98,5 +127,53 @@ describe('normalizeErrorReport', () => {
       url: 'https://example.com/cms',
       timestamp: 1000,
     });
+  });
+});
+
+describe('isAlreadyExistsError', () => {
+  it('matches Firestore ALREADY_EXISTS errors only', () => {
+    expect(
+      isAlreadyExistsError(Object.assign(new Error('exists'), {code: 6}))
+    ).toBe(true);
+    expect(
+      isAlreadyExistsError(
+        Object.assign(new Error('exists'), {code: 'ALREADY_EXISTS'})
+      )
+    ).toBe(true);
+    expect(
+      isAlreadyExistsError(Object.assign(new Error('internal'), {code: 13}))
+    ).toBe(false);
+    expect(isAlreadyExistsError(new Error('6 ALREADY_EXISTS'))).toBe(false);
+    expect(isAlreadyExistsError(null)).toBe(false);
+  });
+});
+
+describe('formatErrorLogLine', () => {
+  it('collapses line breaks and omits the stack trace', () => {
+    const line = formatErrorLogLine({
+      id: 'abc123',
+      source: 'unhandledrejection',
+      message: 'first line\r\nsecond\nthird\u2028fourth\u2029fifth',
+      stack: 'Error: boom\n    at ui/app.ts:3:5',
+      url: 'https://example.com/cms',
+      timestamp: 1700000000000,
+      by: 'user@example.com',
+    });
+    expect(line).toBe(
+      '[1700000000000] cms ui error abc123 (user@example.com): first line second third fourth fifth'
+    );
+  });
+
+  it('falls back to unknown user when by is omitted', () => {
+    const line = formatErrorLogLine({
+      id: 'abc123',
+      source: 'uncaught',
+      message: 'boom',
+      url: 'https://example.com/cms',
+      timestamp: 1700000000000,
+    });
+    expect(line).toBe(
+      '[1700000000000] cms ui error abc123 (unknown user): boom'
+    );
   });
 });

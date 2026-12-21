@@ -17,8 +17,14 @@ import {
 const STATIC_FRAME_RE =
   /(?:https?:\/\/[^\s/()]+)?\/cms\/static\/([\w.-]+\.js)(?:\?[^\s:()]*)?:(\d+):(\d+)/g;
 
-/** Parsed source maps, keyed by file path. `null` if the map doesn't exist. */
-const SOURCE_MAP_CACHE = new Map<string, SourceMap | null>();
+/** Parsed source maps for files that exist on disk, keyed by file path. */
+const SOURCE_MAP_CACHE = new Map<string, SourceMap>();
+
+/** Firestore reserves document ids matching `__.*__`. */
+const RESERVED_DOC_ID_RE = /^__.*__$/;
+
+/** gRPC status code returned by Firestore `create()` for an existing doc. */
+const GRPC_ALREADY_EXISTS = 6;
 
 /**
  * Validates an error report sent by the browser, trimming oversized fields.
@@ -29,7 +35,7 @@ export function normalizeErrorReport(data: any): ErrorReport | null {
     return null;
   }
   const id = str(data.id, ERROR_REPORT_MAX_LENGTHS.id);
-  if (!id || !/^[\w-]+$/.test(id)) {
+  if (!id || !/^[\w-]+$/.test(id) || RESERVED_DOC_ID_RE.test(id)) {
     return null;
   }
   const message = str(data.message, ERROR_REPORT_MAX_LENGTHS.message);
@@ -113,20 +119,23 @@ export function resolveStack(stack: string, staticDir: string): string {
 }
 
 function loadSourceMap(filePath: string): SourceMap | null {
-  if (SOURCE_MAP_CACHE.has(filePath)) {
-    return SOURCE_MAP_CACHE.get(filePath)!;
+  const cached = SOURCE_MAP_CACHE.get(filePath);
+  if (cached) {
+    return cached;
   }
-  let sourceMap: SourceMap | null = null;
   try {
     const payload = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    sourceMap = new SourceMap(payload);
+    const sourceMap = new SourceMap(payload);
+    SOURCE_MAP_CACHE.set(filePath, sourceMap);
+    return sourceMap;
   } catch (err: any) {
-    if (err?.code !== 'ENOENT') {
+    // Skip caching misses so arbitrary frame names cannot grow the cache
+    // without bound, and so maps added later during development still load.
+    if (err?.code !== 'ENOENT' && err?.code !== 'ENAMETOOLONG') {
       console.error(`failed to load source map ${filePath}:`, err);
     }
+    return null;
   }
-  SOURCE_MAP_CACHE.set(filePath, sourceMap);
-  return sourceMap;
 }
 
 /**
@@ -139,6 +148,32 @@ function cleanSourcePath(fileName: string): string {
   return fileName
     .replace(/^(\.\.\/)+/, '')
     .replace(/^.*node_modules\/\.pnpm\/[^/]+\/node_modules\//, 'node_modules/');
+}
+
+/**
+ * Returns whether an error from Firestore `create()` indicates that the target
+ * document already exists.
+ */
+export function isAlreadyExistsError(err: unknown): boolean {
+  const code = (err as {code?: unknown} | null)?.code;
+  return code === GRPC_ALREADY_EXISTS || code === 'ALREADY_EXISTS';
+}
+
+/**
+ * Formats a single-line server log summary for a CMS UI error report. The full
+ * stack trace stays in Firestore (viewable via `/cms/logs/errors` or
+ * `root-cms errors.get <id>`) so multiline browser stacks are not split into
+ * separate log entries and ingested as server crashes.
+ */
+export function formatErrorLogLine(report: ErrorReport): string {
+  const id = toSingleLine(report.id);
+  const by = toSingleLine(report.by || 'unknown user');
+  const message = toSingleLine(report.message);
+  return `[${report.timestamp}] cms ui error ${id} (${by}): ${message}`;
+}
+
+function toSingleLine(value: string): string {
+  return value.replace(/[\r\n\u2028\u2029]+/g, ' ').trim();
 }
 
 /**
