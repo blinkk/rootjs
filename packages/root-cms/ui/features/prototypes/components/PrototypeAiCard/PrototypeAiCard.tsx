@@ -11,15 +11,22 @@ import {
 } from '@tabler/icons-preact';
 import type {UIMessage} from 'ai';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'preact/hooks';
+import {isTransientAiError} from '../../../../../shared/ai/errors.js';
 import type {
   SerializedAiSkill,
   SerializedAiSkillSummary,
 } from '../../../../../shared/ai/extensions.js';
+import {testClientModelExpired} from '../../../../../shared/ai/models.js';
 import {
   createPrototypeAiTools,
+  prettyPrototypeToolDoneLabel,
   prettyPrototypeToolLabel,
   PROTOTYPE_AI_SKILLS,
 } from '../../../../../shared/ai/prototype-tools.js';
+import {
+  type AiRateLimitRetryState,
+  formatRateLimitRetryLabel,
+} from '../../../../../shared/ai/rate-limit.js';
 import type {
   PrototypeAnnotation,
   PrototypeBlock,
@@ -39,6 +46,11 @@ import {Menu, MenuItem} from '../../../../primitives/Menu/Menu.js';
 import {Spinner} from '../../../../primitives/Spinner/Spinner.js';
 import {cn} from '../../../../utils/classes.js';
 import {showErrorNotification} from '../../../../utils/notifications.js';
+import {
+  AiActivityGroup,
+  getActivityToolName,
+  segmentAssistantParts,
+} from '../../../ai/components/AiActivityGroup/AiActivityGroup.js';
 import {ChatErrorNotice} from '../../../ai/components/ChatErrorNotice/ChatErrorNotice.js';
 import {
   type ClientTurnConfig,
@@ -69,6 +81,8 @@ import {
 export interface PrototypeAiCardProps {
   /** Hydrated prototype board state. */
   bundle: PrototypeBoardBundle;
+  /** Hides the card visually while keeping an active stream mounted. */
+  hidden?: boolean;
   /** Active page id on the board. */
   activePageId: string;
   /** Currently selected frame id, if any. */
@@ -364,6 +378,20 @@ export function PrototypeAiCard(props: PrototypeAiCardProps) {
     [config?.skills]
   );
 
+  // Release any queued creation prompt when chat models are not configured so
+  // the empty-board loading skeleton does not remain active indefinitely.
+  useEffect(() => {
+    if ((config || configError) && !isEnabled && props.queuedPrompt) {
+      props.onQueuedPromptHandled?.();
+    }
+  }, [
+    config,
+    configError,
+    isEnabled,
+    props.queuedPrompt,
+    props.onQueuedPromptHandled,
+  ]);
+
   const selectedFrame = useMemo(
     () =>
       props.selectedFrameId
@@ -483,7 +511,7 @@ export function PrototypeAiCard(props: PrototypeAiCardProps) {
   if (!isDesktop) {
     return (
       <Dialog
-        open
+        open={!props.hidden}
         onClose={props.onClose}
         withCloseButton={false}
         size="full"
@@ -504,7 +532,11 @@ export function PrototypeAiCard(props: PrototypeAiCardProps) {
   return (
     <aside
       aria-label="Root AI"
-      className="PrototypeAiCard absolute top-14 right-3 bottom-3 z-20 flex w-92 max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-lg"
+      aria-hidden={props.hidden ? 'true' : undefined}
+      className={cn(
+        'PrototypeAiCard absolute top-14 right-3 bottom-3 z-20 flex w-92 max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-lg',
+        props.hidden && 'hidden'
+      )}
     >
       {cardBody}
     </aside>
@@ -616,9 +648,34 @@ function PrototypeAiChatSession({
     liveComponentsRef.current = next;
   }, [props.bundle.components]);
 
+  const liveAnnotationsRef = useRef<PrototypeAnnotation[]>(
+    props.bundle.annotations || []
+  );
+  useEffect(() => {
+    const incomingById = new Map<string, PrototypeAnnotation>();
+    for (const annotation of props.bundle.annotations || []) {
+      incomingById.set(annotation.id, annotation);
+    }
+    for (const prev of liveAnnotationsRef.current) {
+      const incoming = incomingById.get(prev.id);
+      if (incoming && (prev.updatedAt || 0) > (incoming.updatedAt || 0)) {
+        incomingById.set(prev.id, prev);
+      }
+    }
+    liveAnnotationsRef.current = Array.from(incomingById.values());
+  }, [props.bundle.annotations]);
+
   const projectContextCacheRef = useRef<PrototypeProjectContext | null>(null);
+  const turnConfigCacheRef = useRef<{
+    key: string;
+    config: ClientTurnConfig;
+  } | null>(null);
   const handledQueuedPromptIdRef = useRef<string | number | null>(null);
   const needsServerSaveRef = useRef(false);
+  const lastCacheWriteAtRef = useRef(0);
+  const [retryState, setRetryState] = useState<AiRateLimitRetryState | null>(
+    null
+  );
 
   const persistSession = useCallback(
     async (
@@ -665,38 +722,59 @@ function PrototypeAiChatSession({
     [chatId, sessionClearedRef]
   );
 
-  const handleTurnFinish = useCallback(
-    async (finalMessages: UIMessage[]) => {
-      const currentProps = propsRef.current;
-      // Refresh the board so it reflects everything the AI changed this turn.
-      currentProps.onTurnFinished?.();
-      await persistSession(finalMessages);
-    },
-    [persistSession]
-  );
+  const handleTurnFinish = useCallback(() => {
+    // Refresh the board so it reflects everything the AI changed this turn;
+    // chat persistence runs once `isStreaming` settles to false with final ids.
+    propsRef.current.onTurnFinished?.();
+  }, []);
 
   const transport = useMemo(
     () =>
       createClientChatTransport({
-        loadTurnConfig: async (): Promise<ClientTurnConfig> => {
+        loadTurnConfig: async (abortSignal): Promise<ClientTurnConfig> => {
           const currentProps = propsRef.current;
-          const config = await apiPreparePrototypeAiTurn({
-            boardId: currentProps.bundle.board.id,
-            modelId: selectedModelRef.current?.id,
-            selectedFrameId: currentProps.selectedFrameId,
-            selectedBlockKey: currentProps.selectedBlockKey,
-          });
-          return {
+          const boardId = currentProps.bundle.board.id;
+          const modelId = selectedModelRef.current?.id || '';
+          const frameSignature = liveFramesRef.current
+            .map((f) => `${f.id}:${f.updatedAt || 0}`)
+            .join(',');
+          const cacheKey = [
+            boardId,
+            modelId,
+            currentProps.selectedFrameId || '',
+            currentProps.selectedBlockKey || '',
+            frameSignature,
+          ].join('|');
+          const cached = turnConfigCacheRef.current;
+          if (
+            cached &&
+            cached.key === cacheKey &&
+            !testClientModelExpired(cached.config.model)
+          ) {
+            return cached.config;
+          }
+          const config = await apiPreparePrototypeAiTurn(
+            {
+              boardId,
+              modelId: modelId || undefined,
+              selectedFrameId: currentProps.selectedFrameId,
+              selectedBlockKey: currentProps.selectedBlockKey,
+            },
+            {signal: abortSignal}
+          );
+          const merged: ClientTurnConfig = {
             ...config,
             skills: mergeSkills(config.skills),
           };
+          turnConfigCacheRef.current = {key: cacheKey, config: merged};
+          return merged;
         },
         buildTools: (model) => {
           if (!model.capabilities.tools) {
             return {};
           }
           return {
-            ...createReadOnlyClientCmsTools(),
+            ...createReadOnlyClientCmsTools({stripLocalizedMetadata: true}),
             ...createPrototypeAiTools({
               getState: () => {
                 const currentProps = propsRef.current;
@@ -708,7 +786,7 @@ function PrototypeAiChatSession({
                   frames: liveFramesRef.current,
                   components: liveComponentsRef.current,
                   comments: currentProps.bundle.comments,
-                  annotations: currentProps.bundle.annotations || [],
+                  annotations: liveAnnotationsRef.current,
                 };
               },
               getProjectContext: async (options) => {
@@ -747,6 +825,19 @@ function PrototypeAiChatSession({
                   boardId: currentProps.bundle.board.id,
                   annotation,
                 });
+                const existingIdx = liveAnnotationsRef.current.findIndex(
+                  (item) => item.id === saved.id
+                );
+                if (existingIdx >= 0) {
+                  const next = [...liveAnnotationsRef.current];
+                  next[existingIdx] = saved;
+                  liveAnnotationsRef.current = next;
+                } else {
+                  liveAnnotationsRef.current = [
+                    ...liveAnnotationsRef.current,
+                    saved,
+                  ];
+                }
                 currentProps.onAnnotationMutated?.(saved);
                 return saved;
               },
@@ -776,6 +867,7 @@ function PrototypeAiChatSession({
           };
         },
         onFinish: handleTurnFinish,
+        onRetryStatus: setRetryState,
       }),
     [handleTurnFinish]
   );
@@ -793,8 +885,9 @@ function PrototypeAiChatSession({
   const initialMessageCountRef = useRef(initialMessages.length);
   const wasStreamingRef = useRef(false);
 
-  // Write-through cache whenever messages update, and persist to the server
-  // right away when a new user prompt is submitted.
+  // Write-through cache whenever messages update (throttled while streaming so
+  // large HTML tool deltas do not block the main thread), and persist to the
+  // server right away when a new user prompt is submitted.
   useEffect(() => {
     if (sessionClearedRef.current || messages.length === 0) {
       return;
@@ -805,26 +898,43 @@ function PrototypeAiChatSession({
     ) {
       return;
     }
-    const boardId = propsRef.current.bundle.board.id;
-    const modelId = selectedModelRef.current?.id;
-    writeCachedPrototypeAiSession(boardId, {
-      chatId,
-      ...(modelId ? {modelId} : {}),
-      messages,
-      createdAt: sessionCreatedAtRef.current,
-      updatedAt: Date.now(),
-    });
-    needsServerSaveRef.current = true;
     const last = messages[messages.length - 1];
     if (last?.role === 'user') {
       void persistSession(messages);
+      return;
     }
-  }, [messages, initialMessages, chatId, persistSession, sessionClearedRef]);
+    if (isStreaming) {
+      needsServerSaveRef.current = true;
+    }
+    const now = Date.now();
+    if (!isStreaming || now - lastCacheWriteAtRef.current >= 500) {
+      lastCacheWriteAtRef.current = now;
+      const boardId = propsRef.current.bundle.board.id;
+      const modelId = selectedModelRef.current?.id;
+      writeCachedPrototypeAiSession(boardId, {
+        chatId,
+        ...(modelId ? {modelId} : {}),
+        messages,
+        createdAt: sessionCreatedAtRef.current,
+        updatedAt: now,
+      });
+    }
+  }, [
+    messages,
+    initialMessages,
+    isStreaming,
+    chatId,
+    persistSession,
+    sessionClearedRef,
+  ]);
 
   // Save partial/stopped turns when streaming ends without `onFinish` (e.g.
   // user clicked Stop or the stream errored).
   useEffect(() => {
     propsRef.current.onStreamingChange?.(isStreaming);
+    if (!isStreaming) {
+      setRetryState(null);
+    }
     if (wasStreamingRef.current && !isStreaming) {
       if (needsServerSaveRef.current && messagesRef.current.length > 0) {
         void persistSession(messagesRef.current);
@@ -898,11 +1008,34 @@ function PrototypeAiChatSession({
     send,
   ]);
 
+  const fallbackModel = useMemo(
+    () =>
+      error && isTransientAiError(error)
+        ? models.find((m) => m.id !== selectedModel?.id)
+        : undefined,
+    [error, models, selectedModel?.id]
+  );
+
+  const handleRetryWithFallback = useCallback(() => {
+    if (!fallbackModel) {
+      return;
+    }
+    selectedModelRef.current = fallbackModel;
+    turnConfigCacheRef.current = null;
+    onSelectModel(fallbackModel.id);
+    clearError();
+    void regenerate();
+  }, [fallbackModel, onSelectModel, clearError, regenerate]);
+
   return (
     <>
       <ConversationStream
         messages={messages}
+        status={status}
         isStreaming={isStreaming}
+        retryState={retryState}
+        frames={props.bundle.frames}
+        modelLabel={selectedModel?.label}
         onSelectStarterPrompt={(prompt) => send(prompt)}
       />
 
@@ -911,6 +1044,10 @@ function PrototypeAiChatSession({
           className="PrototypeAiCard__error mx-3 mb-2 shrink-0 px-3 py-2 text-xs"
           error={error}
           busy={isStreaming}
+          fallbackModelLabel={fallbackModel?.label}
+          onRetryWithFallback={
+            fallbackModel ? handleRetryWithFallback : undefined
+          }
           onRetry={() => regenerate()}
           onDismiss={clearError}
         />
@@ -936,9 +1073,107 @@ function PrototypeAiChatSession({
   );
 }
 
+/** Tracks elapsed whole seconds while `active` is true, resetting on `resetKey`. */
+function useElapsedSeconds(
+  active: boolean,
+  resetKey?: string | number
+): number {
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (!active) {
+      setElapsed(0);
+      return;
+    }
+    const startedAt = Date.now();
+    setElapsed(0);
+    const id = window.setInterval(() => {
+      setElapsed(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+    return () => {
+      window.clearInterval(id);
+    };
+  }, [active, resetKey]);
+  return elapsed;
+}
+
+/** Formats elapsed seconds compactly (`4s`, `1m 12s`). */
+function formatElapsedSeconds(seconds: number): string {
+  if (seconds < 60) {
+    return `${seconds}s`;
+  }
+  const mins = Math.floor(seconds / 60);
+  const rem = seconds % 60;
+  return rem > 0 ? `${mins}m ${rem}s` : `${mins}m`;
+}
+
+/** Tool names that mutate board frames, components, annotations, or metadata. */
+const MUTATION_TOOL_NAMES = new Set([
+  'frame_create',
+  'frame_duplicate',
+  'frame_edit',
+  'component_save_spec',
+  'annotation_add',
+  'board_set_thumbnail',
+]);
+
+/**
+ * Derives the live phase label when the model is between visible stream deltas
+ * (pre-flight prepare, 0-byte extended thinking, or inter-step planning).
+ */
+function deriveStreamingPhaseLabel(options: {
+  status: string;
+  lastMessage: UIMessage | undefined;
+  phaseElapsed: number;
+  modelLabel?: string;
+}): string {
+  const {status, lastMessage, phaseElapsed, modelLabel} = options;
+  if (status === 'submitted') {
+    if (phaseElapsed < 3) {
+      return 'Preparing board context…';
+    }
+    return modelLabel ? `Connecting to ${modelLabel}…` : 'Connecting to model…';
+  }
+
+  const parts =
+    lastMessage?.role === 'assistant' ? (lastMessage.parts as any[]) || [] : [];
+  let completedTools = 0;
+  let hasCompletedMutation = false;
+  for (const part of parts) {
+    const toolName = getActivityToolName(part);
+    if (toolName && part.state === 'output-available') {
+      completedTools += 1;
+      if (MUTATION_TOOL_NAMES.has(toolName)) {
+        hasCompletedMutation = true;
+      }
+    }
+  }
+
+  if (hasCompletedMutation) {
+    return phaseElapsed < 6
+      ? 'Summarizing changes…'
+      : 'Finishing design updates…';
+  }
+  if (completedTools > 0) {
+    return phaseElapsed < 6
+      ? 'Planning frame updates…'
+      : 'Drafting layout & markup…';
+  }
+  if (phaseElapsed < 4) {
+    return 'Thinking…';
+  }
+  if (phaseElapsed < 10) {
+    return 'Analyzing board & components…';
+  }
+  return 'Planning design changes…';
+}
+
 interface ConversationStreamProps {
   messages: UIMessage[];
+  status: string;
   isStreaming: boolean;
+  retryState: AiRateLimitRetryState | null;
+  frames: PrototypeFrame[];
+  modelLabel?: string;
   onSelectStarterPrompt: (prompt: string) => void;
 }
 
@@ -951,6 +1186,51 @@ function ConversationStream(props: ConversationStreamProps) {
       el.scrollTop = el.scrollHeight;
     }
   }, [props.messages, props.isStreaming]);
+
+  const lastMessage = props.messages[props.messages.length - 1];
+  const lastParts =
+    lastMessage?.role === 'assistant' ? (lastMessage.parts as any[]) || [] : [];
+
+  let lastStepStartIdx = -1;
+  for (let i = lastParts.length - 1; i >= 0; i--) {
+    if (lastParts[i]?.type === 'step-start') {
+      lastStepStartIdx = i;
+      break;
+    }
+  }
+  const currentStepParts = lastParts.slice(lastStepStartIdx + 1);
+  const tailPart = currentStepParts[currentStepParts.length - 1];
+
+  const hasActiveStepIndicator =
+    lastMessage?.role === 'assistant' &&
+    (currentStepParts.some((part: any) => {
+      if (part.type === 'reasoning' && part.state === 'streaming') {
+        return true;
+      }
+      const toolName = getActivityToolName(part);
+      return (
+        Boolean(toolName) &&
+        (part.state === 'input-streaming' || part.state === 'input-available')
+      );
+    }) ||
+      (tailPart?.type === 'text' && Boolean(tailPart.text?.trim())));
+
+  const isWaitingOnRetry = props.isStreaming && props.retryState !== null;
+  const needsFallbackPhase =
+    props.isStreaming && (isWaitingOnRetry || !hasActiveStepIndicator);
+  const phaseResetKey = `${props.status}:${lastMessage?.id || 'pending'}:${lastStepStartIdx}:${lastParts.length}`;
+  const phaseElapsed = useElapsedSeconds(needsFallbackPhase, phaseResetKey);
+  const turnElapsed = useElapsedSeconds(
+    props.isStreaming,
+    props.messages.length > 0 ? props.messages[0]?.id : 'empty'
+  );
+  // Ticks once per second while a rate-limit retry countdown is active.
+  useElapsedSeconds(
+    isWaitingOnRetry,
+    props.retryState
+      ? `${props.retryState.attempt}:${props.retryState.delayMs}`
+      : 'idle'
+  );
 
   if (props.messages.length === 0) {
     return (
@@ -986,49 +1266,72 @@ function ConversationStream(props: ConversationStreamProps) {
     );
   }
 
-  const lastMessage = props.messages[props.messages.length - 1];
-  const lastHasVisibleStreamingPart =
-    lastMessage?.role === 'assistant' &&
-    (lastMessage.parts || []).some((part: any) => {
-      if (part.type === 'text' && part.text) {
-        return true;
-      }
-      const isTool =
-        (typeof part.type === 'string' && part.type.startsWith('tool-')) ||
-        part.type === 'dynamic-tool';
-      return (
-        isTool &&
-        (part.state === 'input-streaming' || part.state === 'input-available')
-      );
-    });
+  const phaseLabel =
+    isWaitingOnRetry && props.retryState
+      ? formatRateLimitRetryLabel(props.retryState)
+      : deriveStreamingPhaseLabel({
+          status: props.status,
+          lastMessage,
+          phaseElapsed,
+          modelLabel: props.modelLabel,
+        });
+  const elapsedLabel =
+    !isWaitingOnRetry && turnElapsed >= 2
+      ? formatElapsedSeconds(turnElapsed)
+      : undefined;
 
   return (
     <div
       ref={scrollRef}
       className="PrototypeAiCard__stream flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3.5 py-3"
     >
-      {props.messages.map((message) => (
-        <MessageBubble key={message.id} message={message} />
-      ))}
-      {props.isStreaming && !lastHasVisibleStreamingPart && (
-        <div
-          className="PrototypeAiCard__toolStatus flex items-center gap-2 text-xs text-muted"
-          role="status"
-          aria-live="polite"
-        >
-          <span
-            className="PrototypeAiCard__toolDot size-1.5 shrink-0 animate-pulse rounded-full bg-info"
-            aria-hidden="true"
+      {props.messages.map((message, index) => {
+        const isLast = index === props.messages.length - 1;
+        const isActiveAssistant = isLast && message.role === 'assistant';
+        return (
+          <MessageBubble
+            key={message.id || index}
+            message={message}
+            isStreaming={props.isStreaming && isActiveAssistant}
+            frames={props.frames}
+            phaseLabel={isActiveAssistant ? phaseLabel : undefined}
+            overrideWithPhaseLabel={isActiveAssistant && isWaitingOnRetry}
+            elapsed={isActiveAssistant ? elapsedLabel : undefined}
           />
-          <span>Thinking…</span>
+        );
+      })}
+      {props.isStreaming && lastMessage?.role !== 'assistant' && (
+        <div className="PrototypeAiCard__assistantRow flex flex-col gap-1.5">
+          <AiActivityGroup
+            size="sm"
+            parts={[]}
+            isActive
+            phaseLabel={phaseLabel}
+            overrideWithPhaseLabel={isWaitingOnRetry}
+            elapsed={elapsedLabel}
+          />
         </div>
       )}
     </div>
   );
 }
 
-function MessageBubble(props: {message: UIMessage}) {
-  const {message} = props;
+function MessageBubble(props: {
+  message: UIMessage;
+  isStreaming: boolean;
+  frames: PrototypeFrame[];
+  phaseLabel?: string;
+  overrideWithPhaseLabel?: boolean;
+  elapsed?: string;
+}) {
+  const {
+    message,
+    isStreaming,
+    frames,
+    phaseLabel,
+    overrideWithPhaseLabel = false,
+    elapsed,
+  } = props;
   const parts = (message.parts || []) as any[];
 
   if (message.role === 'user') {
@@ -1079,90 +1382,75 @@ function MessageBubble(props: {message: UIMessage}) {
     );
   }
 
+  const segments = segmentAssistantParts(parts);
+  const tailSegment = segments[segments.length - 1];
+  const formatToolActiveLabel = (toolName: string, input: any, part: any) =>
+    prettyPrototypeToolLabel(toolName, input, {
+      state: part?.state,
+      frames,
+    });
+  const formatToolDoneLabel = (toolName: string, input: any, output: any) =>
+    prettyPrototypeToolDoneLabel(toolName, input, output, {frames});
+
   return (
-    <div className="PrototypeAiCard__assistantRow flex flex-col gap-2">
-      {parts.map((part, index) => (
-        <AssistantPart key={index} part={part} />
-      ))}
+    <div className="PrototypeAiCard__assistantRow flex flex-col gap-1.5">
+      {segments.length === 0 && isStreaming && (
+        <AiActivityGroup
+          size="sm"
+          parts={[]}
+          isActive
+          phaseLabel={phaseLabel}
+          overrideWithPhaseLabel={overrideWithPhaseLabel}
+          elapsed={elapsed}
+          formatToolActiveLabel={formatToolActiveLabel}
+          formatToolDoneLabel={formatToolDoneLabel}
+        />
+      )}
+      {segments.map((seg, idx) => {
+        if (seg.kind === 'activity') {
+          const isTrailingActivity = isStreaming && idx === segments.length - 1;
+          return (
+            <AiActivityGroup
+              key={`activity-${idx}`}
+              size="sm"
+              parts={seg.parts}
+              isActive={isTrailingActivity}
+              phaseLabel={phaseLabel}
+              overrideWithPhaseLabel={overrideWithPhaseLabel}
+              elapsed={isTrailingActivity ? elapsed : undefined}
+              formatToolActiveLabel={formatToolActiveLabel}
+              formatToolDoneLabel={formatToolDoneLabel}
+            />
+          );
+        }
+        const part = seg.part;
+        if (part.type === 'text' && part.text) {
+          return (
+            <div
+              key={seg.index}
+              className="PrototypeAiCard__assistantText min-w-0 text-sm leading-relaxed text-fg wrap-break-word"
+            >
+              <Markdown code={part.text} />
+            </div>
+          );
+        }
+        return null;
+      })}
+      {segments.length > 0 &&
+        tailSegment?.kind !== 'activity' &&
+        isStreaming &&
+        overrideWithPhaseLabel &&
+        phaseLabel && (
+          <AiActivityGroup
+            size="sm"
+            parts={[]}
+            isActive
+            phaseLabel={phaseLabel}
+            overrideWithPhaseLabel
+          />
+        )}
     </div>
   );
-}
-
-function AssistantPart(props: {part: any}) {
-  const {part} = props;
-  const [reasoningOpen, setReasoningOpen] = useState(false);
-
-  if (part.type === 'text' && part.text) {
-    return (
-      <div className="PrototypeAiCard__assistantText min-w-0 text-sm leading-relaxed text-fg wrap-break-word">
-        <Markdown code={part.text} />
-      </div>
-    );
-  }
-
-  if (part.type === 'reasoning' && part.text) {
-    return (
-      <div className="PrototypeAiCard__reasoning rounded-md border border-border bg-page text-xs">
-        <button
-          type="button"
-          className="flex w-full cursor-pointer appearance-none items-center gap-1 border-0 bg-transparent px-2.5 py-1.5 text-left font-sans text-xs font-medium text-muted focus-visible:outline-2 focus-visible:outline-focus"
-          aria-expanded={reasoningOpen}
-          onClick={() => setReasoningOpen((open) => !open)}
-        >
-          <IconChevronDown
-            size={12}
-            className={cn(
-              'shrink-0 transition-transform',
-              !reasoningOpen && '-rotate-90'
-            )}
-          />
-          <span>Thinking</span>
-        </button>
-        {reasoningOpen && (
-          <div className="px-2.5 pb-2 text-muted wrap-break-word">
-            <Markdown code={part.text} />
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  const isTool =
-    (typeof part.type === 'string' && part.type.startsWith('tool-')) ||
-    part.type === 'dynamic-tool';
-  if (isTool) {
-    const toolName: string =
-      typeof part.type === 'string' && part.type.startsWith('tool-')
-        ? part.type.slice('tool-'.length)
-        : part.toolName || 'tool';
-    const state: string = part.state || '';
-    if (state === 'input-streaming' || state === 'input-available') {
-      return (
-        <div
-          className="PrototypeAiCard__toolStatus flex items-center gap-2 text-xs text-muted"
-          role="status"
-          aria-live="polite"
-        >
-          <span
-            className="PrototypeAiCard__toolDot size-1.5 shrink-0 animate-pulse rounded-full bg-info"
-            aria-hidden="true"
-          />
-          <span className="truncate">
-            {prettyPrototypeToolLabel(toolName, part.input)}
-          </span>
-        </div>
-      );
-    }
-    if (state === 'output-error' && part.errorText) {
-      return (
-        <div className="PrototypeAiCard__toolError rounded-md border border-danger-line bg-danger-soft px-2.5 py-1.5 text-xs text-danger">
-          {part.errorText}
-        </div>
-      );
-    }
-  }
-
-  return null;
 }
 
 interface ComposerFooterProps {

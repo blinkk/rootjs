@@ -739,6 +739,21 @@ function compactMessageToolParts(rawMessage: unknown): unknown {
           output[key] = '[omitted]';
         }
       }
+      if (
+        output.frame &&
+        typeof output.frame === 'object' &&
+        Array.isArray((output.frame as Record<string, unknown>).blocks)
+      ) {
+        const frameObj = {...(output.frame as Record<string, unknown>)};
+        frameObj.blocks = (frameObj.blocks as unknown[]).map((b) =>
+          b &&
+          typeof b === 'object' &&
+          typeof (b as Record<string, unknown>).html === 'string'
+            ? {...(b as Record<string, unknown>), html: '[omitted]'}
+            : b
+        );
+        output.frame = frameObj;
+      }
       nextPart.output = output;
     }
     return nextPart;
@@ -772,6 +787,12 @@ function compactChatMessagesForStorage(rawMessages: unknown[]): unknown[] {
     messages.length > 2 &&
     Buffer.byteLength(JSON.stringify(messages), 'utf8') >
       CHAT_SESSION_TARGET_BYTES
+  ) {
+    messages.shift();
+  }
+  while (
+    messages.length > 1 &&
+    (messages[0] as {role?: unknown} | undefined)?.role !== 'user'
   ) {
     messages.shift();
   }
@@ -875,6 +896,19 @@ function buildPrototypeSystemPrompt(options: {
     '  a short design rationale.',
     '- Keep text replies concise, structured, and focused on design decisions.',
     '',
+    'Modifying existing frames & creating variants (fast & surgical):',
+    '- Before editing an existing frame or creating a variant of one, call',
+    '  `frame_get` (pass `blockKeys` for just the block(s) you need, e.g. the',
+    '  hero block) so you read the exact current HTML rather than guessing.',
+    '- When creating a new variant of an existing frame with localized changes',
+    '  (e.g. "add a variant that reduces copy in the hero module"), ALWAYS',
+    '  clone the base frame via `frame_duplicate` (omit `blocks` so unchanged',
+    '  blocks copy instantaneously) and then apply `frame_edit` to ONLY the',
+    '  changed block(s) — never regenerate unchanged blocks via `frame_create`.',
+    '- For copy, heading, CTA, or Tailwind class changes inside an existing',
+    '  block, prefer `frame_edit` `update` with `replacements: [{oldHtml, newHtml}]`',
+    '  over rewriting the entire block `html`.',
+    '',
     'Rounds:',
     '- Mocks are organised into rounds, one row of frames per round, each row',
     '  headed by a text label. The first set of explorations is "Round 1".',
@@ -928,6 +962,18 @@ function buildPrototypeSystemPrompt(options: {
           );
         }
       }
+    }
+  }
+
+  if (options.frames.length > 0) {
+    lines.push('', 'Frames currently on board:');
+    for (const frame of options.frames.slice(0, 12)) {
+      const blockSummary = getOrderedBlocks(frame.blocks)
+        .map(({key, block}) => `${key} (${block.label})`)
+        .join(', ');
+      lines.push(
+        `- "${frame.title}" (id: ${frame.id}, page: ${frame.pageId}, width: ${frame.width}px)${blockSummary ? ` — blocks: [${blockSummary}]` : ''}`
+      );
     }
   }
 

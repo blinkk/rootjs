@@ -1419,6 +1419,7 @@ function PrototypeBoardWorkspace(props: {boardId: string}) {
           openCommentCount={openCommentCount}
           activePanel={effectiveActivePanel}
           aiAvailable={aiAvailable}
+          aiStreaming={aiStreaming}
           canEdit={canEdit}
           exporting={exporting}
           onSelectPage={handleSelectPage}
@@ -1717,9 +1718,10 @@ function PrototypeBoardWorkspace(props: {boardId: string}) {
           />
         )}
 
-        {/* Right-hand floating Root AI card (only one right panel open at a time). */}
-        {effectiveActivePanel === 'ai' && aiAvailable && (
+        {/* Right-hand floating Root AI card (kept mounted while streaming so panel switches do not abort an active turn). */}
+        {(effectiveActivePanel === 'ai' || aiStreaming) && aiAvailable && (
           <PrototypeAiCard
+            hidden={effectiveActivePanel !== 'ai'}
             bundle={bundle}
             activePageId={activePage.id}
             selectedFrameId={selectedFrameId}
@@ -1740,6 +1742,9 @@ function PrototypeBoardWorkspace(props: {boardId: string}) {
             onFrameMutated={(frame) => {
               applyFrameMutated(frame);
               if (frame.pageId === activePage.id) {
+                if (frame.id !== selectedFrameId) {
+                  setSelectedBlockKey(null);
+                }
                 setSelectedFrameIds([frame.id]);
                 setSelectedAnnotationIds([]);
               }

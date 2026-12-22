@@ -19,9 +19,13 @@ import {APICallError, RetryError} from 'ai';
  */
 const TRANSIENT_STATUS_CODES = new Set([408, 429, 500, 502, 503, 504, 529]);
 
+/** Provider message fragments that indicate a rate-limit / quota condition. */
+const RATE_LIMIT_MESSAGE_RE =
+  /rate limit|resource(?:_| )?exhausted|quota exceeded|too many requests/i;
+
 /** Provider message fragments that indicate a transient condition. */
 const TRANSIENT_MESSAGE_RE =
-  /high demand|overloaded|rate limit|resource(?:_| )?exhausted|too many requests|try again later|temporarily unavailable/i;
+  /high demand|overloaded|rate limit|resource(?:_| )?exhausted|quota exceeded|too many requests|try again later|temporarily unavailable/i;
 
 /**
  * Unwraps the AI SDK's `RetryError` wrapper (thrown once the SDK's built-in
@@ -66,6 +70,18 @@ export function isTransientAiError(err: unknown): boolean {
 }
 
 /**
+ * Whether the error specifically represents a provider rate-limit or quota
+ * error (HTTP 429 / `RESOURCE_EXHAUSTED`).
+ */
+export function isRateLimitAiError(err: unknown): boolean {
+  const inner = unwrapAiError(err);
+  if (APICallError.isInstance(inner) && inner.statusCode !== undefined) {
+    return inner.statusCode === 429;
+  }
+  return RATE_LIMIT_MESSAGE_RE.test(errorMessage(inner));
+}
+
+/**
  * Formats an AI SDK error as a single user-facing message. Transient failures
  * are labelled as such and include the provider's own explanation so the user
  * knows the problem is on the provider's side and that a retry may help.
@@ -75,6 +91,11 @@ export function formatAiErrorMessage(err: unknown): string {
   const detail = errorMessage(inner);
   const status = APICallError.isInstance(inner) ? inner.statusCode : undefined;
   const statusSuffix = status ? ` (HTTP ${status})` : '';
+  if (isRateLimitAiError(inner)) {
+    const explanation =
+      detail || 'The project hit its AI request or token rate limit.';
+    return `AI rate limit reached${statusSuffix}. ${explanation} Wait a moment and retry, or switch to another model.`;
+  }
   if (isTransientAiError(inner)) {
     const explanation =
       detail || 'The provider is temporarily unable to handle the request.';
