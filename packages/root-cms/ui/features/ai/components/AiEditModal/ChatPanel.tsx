@@ -22,13 +22,16 @@ import {
   type AiRateLimitRetryState,
   formatRateLimitRetryLabel,
 } from '../../../../../shared/ai/rate-limit.js';
-import {BouncingLoader} from '../../../../components/BouncingLoader/BouncingLoader.js';
 import {Markdown} from '../../../../components/Markdown/Markdown.js';
 import {uploadFileToGCS} from '../../../../integrations/gcs.js';
 import {IconButton} from '../../../../primitives/IconButton/IconButton.js';
 import {Spinner} from '../../../../primitives/Spinner/Spinner.js';
 import {Tooltip} from '../../../../primitives/Tooltip/Tooltip.js';
 import {cn} from '../../../../utils/classes.js';
+import {
+  AiActivityGroup,
+  segmentAssistantParts,
+} from '../AiActivityGroup/AiActivityGroup.js';
 import {ChatErrorNotice} from '../ChatErrorNotice/ChatErrorNotice.js';
 import {IconRootAI} from '../IconRootAI/IconRootAI.js';
 import {createClientChatTransport} from '../RootAIChat/clientChatTransport.js';
@@ -38,9 +41,6 @@ import {
   maybeAuthorizeGoogle,
 } from '../RootAIChat/clientGoogleTools.js';
 import {executeCmsTool} from '../RootAIChat/cmsToolHandlers.js';
-// Tool-call and reasoning UI is shared with the Root AI page (`RootAIChat`),
-// so the two surfaces stay visually consistent.
-import {ReasoningPartView, ToolPartView} from '../RootAIChat/RootAIChat.js';
 
 /** Result emitted by the "Edit with AI" chat to the parent modal. */
 export interface AiResponse {
@@ -400,24 +400,44 @@ function ChatTranscript(props: {
     );
   }
 
+  const lastMessage = props.messages[props.messages.length - 1];
+  const retryLabel = props.retryState
+    ? formatRateLimitRetryLabel(props.retryState)
+    : '';
+  const showPendingAssistant =
+    props.isStreaming && lastMessage?.role !== 'assistant';
+
   return (
     <div className={TRANSCRIPT_CLASSES} ref={ref}>
       <div className="AiEditModal__ChatPanel__transcript__inner flex flex-col gap-3">
-        {props.messages.map((m) => (
-          <MessageView key={m.id} message={m} />
-        ))}
-        {props.isStreaming && (
-          <div className="RootAIChat__streamingIndicator mt-2 flex items-center gap-2.5 pl-11">
-            <BouncingLoader size={6} />
-            {props.retryState && (
-              <span
-                className="text-xs text-muted"
-                role="status"
-                aria-live="polite"
-              >
-                {formatRateLimitRetryLabel(props.retryState)}
-              </span>
-            )}
+        {props.messages.map((m, idx) => {
+          const isLastAssistant =
+            idx === props.messages.length - 1 && m.role === 'assistant';
+          return (
+            <MessageView
+              key={m.id}
+              message={m}
+              isStreaming={props.isStreaming && isLastAssistant}
+              retryLabel={isLastAssistant ? retryLabel : ''}
+            />
+          );
+        })}
+        {showPendingAssistant && (
+          <div className="AiEditModal__ChatPanel__message AiEditModal__ChatPanel__message--assistant flex items-start gap-2">
+            <div className="AiEditModal__ChatPanel__message__avatar flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-chip text-muted">
+              <IconRobot size={18} />
+            </div>
+            <div className="AiEditModal__ChatPanel__message__body min-w-0 flex-1">
+              <div className="AiEditModal__ChatPanel__message__username mb-0.5 text-sm font-semibold text-muted">
+                Root AI
+              </div>
+              <AiActivityGroup
+                parts={[]}
+                isActive
+                phaseLabel={retryLabel || 'Thinking…'}
+                overrideWithPhaseLabel={Boolean(retryLabel)}
+              />
+            </div>
           </div>
         )}
       </div>
@@ -425,11 +445,34 @@ function ChatTranscript(props: {
   );
 }
 
-function MessageView(props: {message: UIMessage}) {
-  const message = props.message;
+/** Returns true when `text` ends inside an unclosed fenced code block. */
+function hasUnclosedCodeFence(text: string): boolean {
+  return (text.match(/```/g) || []).length % 2 === 1;
+}
+
+function MessageView(props: {
+  message: UIMessage;
+  isStreaming?: boolean;
+  retryLabel?: string;
+}) {
+  const {message, isStreaming = false, retryLabel = ''} = props;
   const isUser = message.role === 'user';
   const username = isUser ? 'You' : 'Root AI';
   const photoURL = isUser ? window.firebase.user?.photoURL : null;
+
+  const rawAssistantText = isUser ? '' : collectAssistantText(message);
+  const isStreamingHiddenJson =
+    !isUser && isStreaming && hasUnclosedCodeFence(rawAssistantText);
+  const segments = isUser
+    ? []
+    : segmentAssistantParts(message.parts || [], {
+        hasVisibleText: (text) => Boolean(stripLastJsonBlock(text)),
+      });
+  const tailSegment = segments[segments.length - 1];
+  const activePhaseLabel =
+    retryLabel ||
+    (isStreamingHiddenJson ? 'Drafting JSON changes…' : 'Thinking…');
+
   return (
     <div
       className={cn(
@@ -454,9 +497,49 @@ function MessageView(props: {message: UIMessage}) {
           {username}
         </div>
         <div className="AiEditModal__ChatPanel__message__parts flex flex-col gap-1.5">
-          {(message.parts || []).map((part, i) => (
-            <PartView key={i} part={part} />
-          ))}
+          {isUser ? (
+            (message.parts || []).map((part, i) => (
+              <PartView key={i} part={part} />
+            ))
+          ) : (
+            <>
+              {segments.length === 0 && isStreaming && (
+                <AiActivityGroup
+                  parts={[]}
+                  isActive
+                  phaseLabel={activePhaseLabel}
+                  overrideWithPhaseLabel={Boolean(retryLabel)}
+                  inspectableTools
+                />
+              )}
+              {segments.map((seg, i) =>
+                seg.kind === 'activity' ? (
+                  <AiActivityGroup
+                    key={`activity-${i}`}
+                    parts={seg.parts}
+                    isActive={isStreaming && i === segments.length - 1}
+                    phaseLabel={activePhaseLabel}
+                    overrideWithPhaseLabel={
+                      Boolean(retryLabel) || isStreamingHiddenJson
+                    }
+                    inspectableTools
+                  />
+                ) : (
+                  <PartView key={seg.index} part={seg.part} />
+                )
+              )}
+              {segments.length > 0 &&
+                tailSegment?.kind !== 'activity' &&
+                (isStreamingHiddenJson || Boolean(retryLabel)) && (
+                  <AiActivityGroup
+                    parts={[]}
+                    isActive
+                    phaseLabel={retryLabel || 'Drafting JSON changes…'}
+                    overrideWithPhaseLabel
+                  />
+                )}
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -481,20 +564,8 @@ function PartView(props: {part: any}) {
       </div>
     );
   }
-  if (part.type === 'reasoning') {
-    return <ReasoningPartView text={part.text} />;
-  }
   if (part.type === 'file') {
     return <FilePartView part={part} />;
-  }
-  if (typeof part.type === 'string' && part.type.startsWith('tool-')) {
-    return <ToolPartView part={part} />;
-  }
-  if (part.type === 'dynamic-tool') {
-    return <ToolPartView part={part} />;
-  }
-  if (part.type === 'step-start') {
-    return null;
   }
   return null;
 }

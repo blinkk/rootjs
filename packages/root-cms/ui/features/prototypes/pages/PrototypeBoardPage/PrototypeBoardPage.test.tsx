@@ -478,19 +478,22 @@ describe('PrototypeBoardPage', () => {
 
     await waitFor(() => {
       expect(firstVisit.getByText('Create two hero options')).not.toBeNull();
-      // Completed tool steps persist as breadcrumbs instead of disappearing.
-      expect(
-        firstVisit.getByText('Created Hero Option A (2 blocks)')
-      ).not.toBeNull();
-      // Dangling/interrupted tool steps render as stopped rather than a pulsing active spinner.
+      // Interrupted tool steps collapse into a static stopped summary instead of an active spinner.
       expect(firstVisit.getByText('Stopped · Editing hero')).not.toBeNull();
+      expect(firstVisit.getByText('2 steps')).not.toBeNull();
       expect(
-        firstVisit.container.querySelector('.PrototypeAiCard__toolDot')
+        firstVisit.container.querySelector('.AiActivityGroup .Spinner')
       ).toBeNull();
       expect(
         firstVisit.getByText('Added Hero Option A and Option B.')
       ).not.toBeNull();
     });
+
+    // Expanding the collapsed activity group reveals the completed step timeline.
+    fireEvent.click(firstVisit.getByText('Stopped · Editing hero'));
+    expect(
+      firstVisit.getByText('Created Hero Option A (2 blocks)')
+    ).not.toBeNull();
 
     // Leave the page with Root AI open and return: panel & history both restore.
     firstVisit.unmount();

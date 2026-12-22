@@ -1,6 +1,5 @@
 import {useChat} from '@ai-sdk/react';
 import {
-  IconAlertCircle,
   IconArrowUp,
   IconCheck,
   IconChevronDown,
@@ -11,7 +10,6 @@ import {
   IconX,
 } from '@tabler/icons-preact';
 import type {UIMessage} from 'ai';
-import type {ComponentChildren} from 'preact';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'preact/hooks';
 import {isTransientAiError} from '../../../../../shared/ai/errors.js';
 import type {
@@ -48,6 +46,11 @@ import {Menu, MenuItem} from '../../../../primitives/Menu/Menu.js';
 import {Spinner} from '../../../../primitives/Spinner/Spinner.js';
 import {cn} from '../../../../utils/classes.js';
 import {showErrorNotification} from '../../../../utils/notifications.js';
+import {
+  AiActivityGroup,
+  getActivityToolName,
+  segmentAssistantParts,
+} from '../../../ai/components/AiActivityGroup/AiActivityGroup.js';
 import {ChatErrorNotice} from '../../../ai/components/ChatErrorNotice/ChatErrorNotice.js';
 import {
   type ClientTurnConfig,
@@ -1113,58 +1116,9 @@ const MUTATION_TOOL_NAMES = new Set([
   'board_set_thumbnail',
 ]);
 
-/** Extracts the tool name from an AI SDK UI message part, or `null` if not a tool. */
-function getToolPartName(part: any): string | null {
-  if (!part || typeof part !== 'object') {
-    return null;
-  }
-  if (typeof part.type === 'string' && part.type.startsWith('tool-')) {
-    return part.type.slice('tool-'.length);
-  }
-  if (part.type === 'dynamic-tool') {
-    return part.toolName || 'tool';
-  }
-  return null;
-}
-
-/** Extracts a concise single-line preview of the latest streamed reasoning line. */
-function extractLatestReasoningSnippet(text: string | undefined): string {
-  if (!text) {
-    return '';
-  }
-  const lines = text
-    .split('\n')
-    .map((line) =>
-      line
-        .replace(/^[#>*\-\d.\s`]+/, '')
-        .replace(/[*_`]+/g, '')
-        .trim()
-    )
-    .filter(Boolean);
-  return lines[lines.length - 1] || '';
-}
-
-/** Extracts a soft tool error message when a tool returned `{ok/created/updated: false, error}`. */
-function extractToolSoftError(output: unknown): string | null {
-  if (!output || typeof output !== 'object') {
-    return null;
-  }
-  const rec = output as Record<string, unknown>;
-  const failed =
-    rec.created === false ||
-    rec.updated === false ||
-    rec.duplicated === false ||
-    rec.added === false ||
-    rec.found === false ||
-    rec.saved === false;
-  return failed && typeof rec.error === 'string' && rec.error.trim()
-    ? rec.error.trim()
-    : null;
-}
-
 /**
- * Derives the live bottom phase label when the model is between visible stream
- * deltas (pre-flight prepare, 0-byte extended thinking, or inter-step planning).
+ * Derives the live phase label when the model is between visible stream deltas
+ * (pre-flight prepare, 0-byte extended thinking, or inter-step planning).
  */
 function deriveStreamingPhaseLabel(options: {
   status: string;
@@ -1185,7 +1139,7 @@ function deriveStreamingPhaseLabel(options: {
   let completedTools = 0;
   let hasCompletedMutation = false;
   for (const part of parts) {
-    const toolName = getToolPartName(part);
+    const toolName = getActivityToolName(part);
     if (toolName && part.state === 'output-available') {
       completedTools += 1;
       if (MUTATION_TOOL_NAMES.has(toolName)) {
@@ -1237,8 +1191,6 @@ function ConversationStream(props: ConversationStreamProps) {
   const lastParts =
     lastMessage?.role === 'assistant' ? (lastMessage.parts as any[]) || [] : [];
 
-  // Only inspect parts in the CURRENT step (after the latest `step-start`) so
-  // Step 1 preamble text or completed tools never suppress Step 2+ status rows.
   let lastStepStartIdx = -1;
   for (let i = lastParts.length - 1; i >= 0; i--) {
     if (lastParts[i]?.type === 'step-start') {
@@ -1255,7 +1207,7 @@ function ConversationStream(props: ConversationStreamProps) {
       if (part.type === 'reasoning' && part.state === 'streaming') {
         return true;
       }
-      const toolName = getToolPartName(part);
+      const toolName = getActivityToolName(part);
       return (
         Boolean(toolName) &&
         (part.state === 'input-streaming' || part.state === 'input-available')
@@ -1264,10 +1216,10 @@ function ConversationStream(props: ConversationStreamProps) {
       (tailPart?.type === 'text' && Boolean(tailPart.text?.trim())));
 
   const isWaitingOnRetry = props.isStreaming && props.retryState !== null;
-  const showPhaseFooter =
+  const needsFallbackPhase =
     props.isStreaming && (isWaitingOnRetry || !hasActiveStepIndicator);
   const phaseResetKey = `${props.status}:${lastMessage?.id || 'pending'}:${lastStepStartIdx}:${lastParts.length}`;
-  const phaseElapsed = useElapsedSeconds(showPhaseFooter, phaseResetKey);
+  const phaseElapsed = useElapsedSeconds(needsFallbackPhase, phaseResetKey);
   const turnElapsed = useElapsedSeconds(
     props.isStreaming,
     props.messages.length > 0 ? props.messages[0]?.id : 'empty'
@@ -1317,36 +1269,16 @@ function ConversationStream(props: ConversationStreamProps) {
   const phaseLabel =
     isWaitingOnRetry && props.retryState
       ? formatRateLimitRetryLabel(props.retryState)
-      : showPhaseFooter
-        ? deriveStreamingPhaseLabel({
-            status: props.status,
-            lastMessage,
-            phaseElapsed,
-            modelLabel: props.modelLabel,
-          })
-        : '';
-
-  const phaseFooterNode = showPhaseFooter ? (
-    <StatusStepRow
-      className="PrototypeAiCard__toolStatus"
-      live
-      icon={
-        <span
-          className={cn(
-            'PrototypeAiCard__toolDot size-1.5 animate-pulse rounded-full',
-            isWaitingOnRetry ? 'bg-warning' : 'bg-info'
-          )}
-          aria-hidden="true"
-        />
-      }
-      label={phaseLabel}
-      elapsed={
-        !isWaitingOnRetry && turnElapsed >= 2
-          ? formatElapsedSeconds(turnElapsed)
-          : undefined
-      }
-    />
-  ) : null;
+      : deriveStreamingPhaseLabel({
+          status: props.status,
+          lastMessage,
+          phaseElapsed,
+          modelLabel: props.modelLabel,
+        });
+  const elapsedLabel =
+    !isWaitingOnRetry && turnElapsed >= 2
+      ? formatElapsedSeconds(turnElapsed)
+      : undefined;
 
   return (
     <div
@@ -1362,50 +1294,23 @@ function ConversationStream(props: ConversationStreamProps) {
             message={message}
             isStreaming={props.isStreaming && isActiveAssistant}
             frames={props.frames}
-            trailingStatus={isActiveAssistant ? phaseFooterNode : null}
+            phaseLabel={isActiveAssistant ? phaseLabel : undefined}
+            overrideWithPhaseLabel={isActiveAssistant && isWaitingOnRetry}
+            elapsed={isActiveAssistant ? elapsedLabel : undefined}
           />
         );
       })}
-      {phaseFooterNode && lastMessage?.role !== 'assistant' && (
+      {props.isStreaming && lastMessage?.role !== 'assistant' && (
         <div className="PrototypeAiCard__assistantRow flex flex-col gap-1.5">
-          {phaseFooterNode}
+          <AiActivityGroup
+            size="sm"
+            parts={[]}
+            isActive
+            phaseLabel={phaseLabel}
+            overrideWithPhaseLabel={isWaitingOnRetry}
+            elapsed={elapsedLabel}
+          />
         </div>
-      )}
-    </div>
-  );
-}
-
-/**
- * Fixed-geometry single-line step row (`20px` tall, `14x14` leading icon slot)
- * shared by active phase/tool indicators, completed checkmarks, and stopped
- * steps so state transitions never cause vertical or horizontal layout shift.
- */
-function StatusStepRow(props: {
-  className: string;
-  icon: ComponentChildren;
-  label: string;
-  elapsed?: string;
-  live?: boolean;
-}) {
-  return (
-    <div
-      className={cn(
-        props.className,
-        'flex h-5 items-center justify-between gap-2 text-xs leading-none text-muted'
-      )}
-      role={props.live ? 'status' : undefined}
-      aria-live={props.live ? 'polite' : undefined}
-    >
-      <div className="flex min-w-0 items-center gap-1.5">
-        <span className="PrototypeAiCard__stepIcon flex size-3.5 shrink-0 items-center justify-center">
-          {props.icon}
-        </span>
-        <span className="truncate leading-snug">{props.label}</span>
-      </div>
-      {props.elapsed && (
-        <span className="PrototypeAiCard__elapsed shrink-0 font-mono text-xs leading-none tabular-nums text-muted">
-          {props.elapsed}
-        </span>
       )}
     </div>
   );
@@ -1415,9 +1320,18 @@ function MessageBubble(props: {
   message: UIMessage;
   isStreaming: boolean;
   frames: PrototypeFrame[];
-  trailingStatus?: ComponentChildren;
+  phaseLabel?: string;
+  overrideWithPhaseLabel?: boolean;
+  elapsed?: string;
 }) {
-  const {message, isStreaming, frames, trailingStatus} = props;
+  const {
+    message,
+    isStreaming,
+    frames,
+    phaseLabel,
+    overrideWithPhaseLabel = false,
+    elapsed,
+  } = props;
   const parts = (message.parts || []) as any[];
 
   if (message.role === 'user') {
@@ -1468,198 +1382,75 @@ function MessageBubble(props: {
     );
   }
 
+  const segments = segmentAssistantParts(parts);
+  const tailSegment = segments[segments.length - 1];
+  const formatToolActiveLabel = (toolName: string, input: any, part: any) =>
+    prettyPrototypeToolLabel(toolName, input, {
+      state: part?.state,
+      frames,
+    });
+  const formatToolDoneLabel = (toolName: string, input: any, output: any) =>
+    prettyPrototypeToolDoneLabel(toolName, input, output, {frames});
+
   return (
     <div className="PrototypeAiCard__assistantRow flex flex-col gap-1.5">
-      {parts.map((part, index) => (
-        <AssistantPart
-          key={part.toolCallId || index}
-          part={part}
-          isStreaming={isStreaming}
-          frames={frames}
+      {segments.length === 0 && isStreaming && (
+        <AiActivityGroup
+          size="sm"
+          parts={[]}
+          isActive
+          phaseLabel={phaseLabel}
+          overrideWithPhaseLabel={overrideWithPhaseLabel}
+          elapsed={elapsed}
+          formatToolActiveLabel={formatToolActiveLabel}
+          formatToolDoneLabel={formatToolDoneLabel}
         />
-      ))}
-      {trailingStatus}
+      )}
+      {segments.map((seg, idx) => {
+        if (seg.kind === 'activity') {
+          const isTrailingActivity = isStreaming && idx === segments.length - 1;
+          return (
+            <AiActivityGroup
+              key={`activity-${idx}`}
+              size="sm"
+              parts={seg.parts}
+              isActive={isTrailingActivity}
+              phaseLabel={phaseLabel}
+              overrideWithPhaseLabel={overrideWithPhaseLabel}
+              elapsed={isTrailingActivity ? elapsed : undefined}
+              formatToolActiveLabel={formatToolActiveLabel}
+              formatToolDoneLabel={formatToolDoneLabel}
+            />
+          );
+        }
+        const part = seg.part;
+        if (part.type === 'text' && part.text) {
+          return (
+            <div
+              key={seg.index}
+              className="PrototypeAiCard__assistantText min-w-0 text-sm leading-relaxed text-fg wrap-break-word"
+            >
+              <Markdown code={part.text} />
+            </div>
+          );
+        }
+        return null;
+      })}
+      {segments.length > 0 &&
+        tailSegment?.kind !== 'activity' &&
+        isStreaming &&
+        overrideWithPhaseLabel &&
+        phaseLabel && (
+          <AiActivityGroup
+            size="sm"
+            parts={[]}
+            isActive
+            phaseLabel={phaseLabel}
+            overrideWithPhaseLabel
+          />
+        )}
     </div>
   );
-}
-
-function AssistantPart(props: {
-  part: any;
-  isStreaming: boolean;
-  frames: PrototypeFrame[];
-}) {
-  const {part, isStreaming, frames} = props;
-  const [reasoningOpen, setReasoningOpen] = useState(false);
-
-  const toolName = getToolPartName(part);
-  const toolState: string = toolName ? part.state || '' : '';
-  const isToolInFlight =
-    Boolean(toolName) &&
-    isStreaming &&
-    (toolState === 'input-streaming' || toolState === 'input-available');
-  const isReasoningStreaming =
-    part.type === 'reasoning' && isStreaming && part.state === 'streaming';
-  const partElapsed = useElapsedSeconds(
-    isToolInFlight || isReasoningStreaming,
-    part.toolCallId || part.type
-  );
-
-  if (part.type === 'text' && part.text) {
-    return (
-      <div className="PrototypeAiCard__assistantText min-w-0 text-sm leading-relaxed text-fg wrap-break-word">
-        <Markdown code={part.text} />
-      </div>
-    );
-  }
-
-  if (part.type === 'reasoning') {
-    const hasText = Boolean(part.text && String(part.text).trim());
-    if (!hasText && !isReasoningStreaming) {
-      return null;
-    }
-    const snippet = isReasoningStreaming
-      ? extractLatestReasoningSnippet(part.text)
-      : '';
-
-    return (
-      <div className="PrototypeAiCard__reasoning rounded-md border border-border bg-page text-xs">
-        <button
-          type="button"
-          disabled={!hasText}
-          className="flex h-7 w-full cursor-pointer appearance-none items-center justify-between gap-1.5 border-0 bg-transparent px-2.5 text-left font-sans text-xs font-medium leading-none text-muted focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-default"
-          aria-expanded={hasText ? reasoningOpen : false}
-          onClick={() => {
-            if (hasText) {
-              setReasoningOpen((open) => !open);
-            }
-          }}
-        >
-          <span className="flex min-w-0 items-center gap-1.5">
-            <IconChevronDown
-              size={12}
-              className={cn(
-                'size-3 shrink-0 transition-transform',
-                (!reasoningOpen || !hasText) && '-rotate-90',
-                !hasText && 'opacity-40'
-              )}
-            />
-            {isReasoningStreaming && (
-              <span
-                className="PrototypeAiCard__toolDot size-1.5 shrink-0 animate-pulse rounded-full bg-info"
-                aria-hidden="true"
-              />
-            )}
-            <span className="shrink-0">
-              {isReasoningStreaming ? 'Thinking…' : 'Thought'}
-            </span>
-            {!reasoningOpen && snippet && (
-              <span className="truncate font-normal leading-snug text-muted">
-                · {snippet}
-              </span>
-            )}
-          </span>
-          {isReasoningStreaming && partElapsed >= 2 && (
-            <span className="PrototypeAiCard__elapsed shrink-0 font-mono text-xs leading-none tabular-nums text-muted">
-              {formatElapsedSeconds(partElapsed)}
-            </span>
-          )}
-        </button>
-        {hasText && reasoningOpen && (
-          <div className="px-2.5 pb-2 text-muted wrap-break-word">
-            <Markdown code={part.text} />
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  if (toolName) {
-    if (toolState === 'input-streaming' || toolState === 'input-available') {
-      if (!isStreaming) {
-        const stoppedLabel = prettyPrototypeToolLabel(toolName, part.input, {
-          frames,
-        }).replace(/…$/, '');
-        return (
-          <StatusStepRow
-            className="PrototypeAiCard__toolStopped"
-            icon={
-              <IconPlayerStop
-                size={12}
-                className="size-3 text-muted"
-                aria-hidden="true"
-              />
-            }
-            label={`Stopped · ${stoppedLabel}`}
-          />
-        );
-      }
-      return (
-        <StatusStepRow
-          className="PrototypeAiCard__toolStatus"
-          live
-          icon={
-            <span
-              className="PrototypeAiCard__toolDot size-1.5 animate-pulse rounded-full bg-info"
-              aria-hidden="true"
-            />
-          }
-          label={prettyPrototypeToolLabel(toolName, part.input, {
-            state: toolState,
-            frames,
-          })}
-          elapsed={
-            partElapsed >= 2 ? formatElapsedSeconds(partElapsed) : undefined
-          }
-        />
-      );
-    }
-
-    if (toolState === 'output-available') {
-      const softError = extractToolSoftError(part.output);
-      if (softError) {
-        return (
-          <div className="PrototypeAiCard__toolError flex items-start gap-1.5 rounded-md border border-danger-line bg-danger-soft px-2.5 py-1.5 text-xs text-danger">
-            <IconAlertCircle
-              size={13}
-              className="mt-0.5 size-3.5 shrink-0"
-              aria-hidden="true"
-            />
-            <span className="min-w-0 wrap-break-word">{softError}</span>
-          </div>
-        );
-      }
-      return (
-        <StatusStepRow
-          className="PrototypeAiCard__toolDone"
-          icon={
-            <IconCheck
-              size={14}
-              className="size-3.5 text-success"
-              aria-hidden="true"
-            />
-          }
-          label={prettyPrototypeToolDoneLabel(
-            toolName,
-            part.input,
-            part.output,
-            {
-              frames,
-            }
-          )}
-        />
-      );
-    }
-
-    if (toolState === 'output-error' && part.errorText) {
-      return (
-        <div className="PrototypeAiCard__toolError rounded-md border border-danger-line bg-danger-soft px-2.5 py-1.5 text-xs text-danger">
-          {part.errorText}
-        </div>
-      );
-    }
-  }
-
-  return null;
 }
 
 interface ComposerFooterProps {

@@ -56,7 +56,6 @@ import {
   type AiRateLimitRetryState,
   formatRateLimitRetryLabel,
 } from '../../../../../shared/ai/rate-limit.js';
-import {BouncingLoader} from '../../../../components/BouncingLoader/BouncingLoader.js';
 import {JsDiff} from '../../../../components/JsDiff/JsDiff.js';
 import {Markdown} from '../../../../components/Markdown/Markdown.js';
 import {uploadFileToGCS} from '../../../../integrations/gcs.js';
@@ -81,6 +80,10 @@ import {
   readStoredDocChatId,
   saveChat as saveStoredChat,
 } from '../../ai-chats.js';
+import {
+  AiActivityGroup,
+  segmentAssistantParts,
+} from '../AiActivityGroup/AiActivityGroup.js';
 import {ChatErrorNotice} from '../ChatErrorNotice/ChatErrorNotice.js';
 import {
   ClientTurnConfig,
@@ -1643,6 +1646,13 @@ function ChatTranscript(props: {
     );
   }
 
+  const lastMessage = props.messages[props.messages.length - 1];
+  const retryLabel = props.retryState
+    ? formatRateLimitRetryLabel(props.retryState)
+    : '';
+  const showPendingAssistant =
+    props.isStreaming && lastMessage?.role !== 'assistant';
+
   return (
     <div className={transcriptClasses} ref={ref}>
       <div
@@ -1651,25 +1661,42 @@ function ChatTranscript(props: {
           isPanel ? 'gap-5' : 'gap-8'
         )}
       >
-        {props.messages.map((m) => (
-          <MessageView
-            key={m.id}
-            message={m}
-            toolApprovals={props.toolApprovals}
-          />
-        ))}
-        {props.isStreaming && (
-          <div className="RootAIChat__streamingIndicator mt-2 flex items-center gap-2.5 pl-11">
-            <BouncingLoader size={6} />
-            {props.retryState && (
-              <span
-                className="text-xs text-muted"
-                role="status"
-                aria-live="polite"
-              >
-                {formatRateLimitRetryLabel(props.retryState)}
-              </span>
+        {props.messages.map((m, idx) => {
+          const isLastAssistant =
+            idx === props.messages.length - 1 && m.role === 'assistant';
+          return (
+            <MessageView
+              key={m.id}
+              message={m}
+              toolApprovals={props.toolApprovals}
+              isStreaming={props.isStreaming && isLastAssistant}
+              retryLabel={isLastAssistant ? retryLabel : ''}
+            />
+          );
+        })}
+        {showPendingAssistant && (
+          <div
+            className={cn(
+              'RootAIChat__message RootAIChat__message--assistant flex',
+              isPanel ? 'gap-2.5' : 'gap-4'
             )}
+          >
+            <div className="RootAIChat__message__avatar flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-surface">
+              <IconRobot size={20} />
+            </div>
+            <div className="RootAIChat__message__body relative min-w-0 flex-1">
+              <div className="RootAIChat__message__username font-bold leading-7">
+                Root AI
+              </div>
+              <div className="RootAIChat__message__parts mt-1">
+                <AiActivityGroup
+                  parts={[]}
+                  isActive
+                  phaseLabel={retryLabel || 'Thinking…'}
+                  overrideWithPhaseLabel={Boolean(retryLabel)}
+                />
+              </div>
+            </div>
           </div>
         )}
       </div>
@@ -1688,8 +1715,10 @@ function getMessageText(message: UIMessage): string {
 function MessageView(props: {
   message: UIMessage;
   toolApprovals?: ToolApprovalControls;
+  isStreaming?: boolean;
+  retryLabel?: string;
 }) {
-  const message = props.message;
+  const {message, isStreaming = false, retryLabel = ''} = props;
   const isUser = message.role === 'user';
   const username = isUser ? 'You' : 'Root AI';
   const photoURL = isUser ? window.firebase.user?.photoURL : null;
@@ -1723,6 +1752,19 @@ function MessageView(props: {
     }
   }, [getMessageMarkdown]);
 
+  const segments = isUser
+    ? []
+    : segmentAssistantParts(message.parts || [], {
+        shouldHoistToolPart: (part) => {
+          const toolCallId = getToolCallId(part);
+          return Boolean(
+            (toolCallId && props.toolApprovals?.approvals[toolCallId]) ||
+            part?.output?.receipt
+          );
+        },
+      });
+  const tailSegment = segments[segments.length - 1];
+
   const isPanel = useIsPanel();
   return (
     <div
@@ -1750,13 +1792,60 @@ function MessageView(props: {
         </div>
         <div
           className={cn(
-            'RootAIChat__message__parts mt-1 flex flex-col gap-3 text-base',
+            'RootAIChat__message__parts mt-1 flex flex-col gap-2 text-base',
             isPanel ? 'leading-normal' : 'leading-relaxed'
           )}
         >
-          {(message.parts || []).map((part, i) => (
-            <PartView key={i} part={part} toolApprovals={props.toolApprovals} />
-          ))}
+          {isUser ? (
+            (message.parts || []).map((part, i) => (
+              <PartView
+                key={i}
+                part={part}
+                toolApprovals={props.toolApprovals}
+              />
+            ))
+          ) : (
+            <>
+              {segments.length === 0 && isStreaming && (
+                <AiActivityGroup
+                  parts={[]}
+                  isActive
+                  phaseLabel={retryLabel || 'Thinking…'}
+                  overrideWithPhaseLabel={Boolean(retryLabel)}
+                  inspectableTools
+                />
+              )}
+              {segments.map((seg, i) =>
+                seg.kind === 'activity' ? (
+                  <AiActivityGroup
+                    key={`activity-${i}`}
+                    parts={seg.parts}
+                    isActive={isStreaming && i === segments.length - 1}
+                    phaseLabel={retryLabel || 'Thinking…'}
+                    overrideWithPhaseLabel={Boolean(retryLabel)}
+                    inspectableTools
+                  />
+                ) : (
+                  <PartView
+                    key={seg.index}
+                    part={seg.part}
+                    toolApprovals={props.toolApprovals}
+                  />
+                )
+              )}
+              {segments.length > 0 &&
+                tailSegment?.kind !== 'activity' &&
+                isStreaming &&
+                Boolean(retryLabel) && (
+                  <AiActivityGroup
+                    parts={[]}
+                    isActive
+                    phaseLabel={retryLabel}
+                    overrideWithPhaseLabel
+                  />
+                )}
+            </>
+          )}
         </div>
         <IconButton
           variant="default"
