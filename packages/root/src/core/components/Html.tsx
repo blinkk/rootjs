@@ -1,12 +1,17 @@
-import {ComponentChildren, FunctionalComponent, createContext} from 'preact';
+import {
+  ComponentChildren,
+  ComponentProps,
+  FunctionalComponent,
+  createContext,
+} from 'preact';
 import {useContext} from 'preact/hooks';
 
 export interface HtmlContext {
-  htmlAttrs: preact.JSX.HTMLAttributes<HTMLHtmlElement>;
-  headAttrs: preact.JSX.HTMLAttributes<HTMLHeadElement>;
+  htmlAttrs: ComponentProps<'html'>;
+  headAttrs: ComponentProps<'head'>;
   headComponents: ComponentChildren[];
-  bodyAttrs: preact.JSX.HTMLAttributes<HTMLBodyElement>;
-  scriptDeps: Array<preact.JSX.ScriptHTMLAttributes<HTMLScriptElement>>;
+  bodyAttrs: ComponentProps<'body'>;
+  scriptDeps: Array<ComponentProps<'script'>>;
   /**
    * Source paths of components rendered on the page whose CSS deps should be
    * injected, even when the component is imported dynamically (and therefore
@@ -18,7 +23,7 @@ export interface HtmlContext {
 
 export const HTML_CONTEXT = createContext<HtmlContext | null>(null);
 
-export type HtmlProps = preact.JSX.HTMLAttributes<HTMLHtmlElement> & {
+export type HtmlProps = ComponentProps<'html'> & {
   children?: ComponentChildren;
 };
 

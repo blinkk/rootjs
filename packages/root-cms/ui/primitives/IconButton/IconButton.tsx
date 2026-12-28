@@ -1,7 +1,8 @@
 import type {
+  AnchorHTMLAttributes,
+  ButtonHTMLAttributes,
   ComponentChildren,
   FunctionComponent,
-  JSX,
   Ref,
   VNode,
 } from 'preact';
@@ -53,16 +54,15 @@ interface IconButtonOwnProps {
 }
 
 type IconButtonAsButton = IconButtonOwnProps &
-  Omit<
-    JSX.ButtonHTMLAttributes<HTMLButtonElement>,
-    keyof IconButtonOwnProps
-  > & {href?: undefined};
+  Omit<ButtonHTMLAttributes<HTMLButtonElement>, keyof IconButtonOwnProps> & {
+    href?: undefined;
+  };
 
 type IconButtonAsLink = IconButtonOwnProps &
-  Omit<
-    JSX.AnchorHTMLAttributes<HTMLAnchorElement>,
-    keyof IconButtonOwnProps
-  > & {href: string; disabled?: boolean};
+  Omit<AnchorHTMLAttributes<HTMLAnchorElement>, keyof IconButtonOwnProps> & {
+    href: string;
+    disabled?: boolean;
+  };
 
 export type IconButtonProps = IconButtonAsButton | IconButtonAsLink;
 
@@ -131,7 +131,7 @@ export const IconButton = forwardRef<
     const inactive = disabled || loading;
     return withTooltip(
       <a
-        {...anchorProps}
+        {...(anchorProps as any)}
         ref={ref as Ref<HTMLAnchorElement>}
         href={inactive ? undefined : href}
         aria-label={label}

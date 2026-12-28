@@ -1,5 +1,5 @@
 import {IconChevronLeft, IconChevronRight} from '@tabler/icons-preact';
-import type {JSX} from 'preact';
+import type {NavHTMLAttributes} from 'preact';
 import {cn} from '../../utils/classes.js';
 import {BUTTON_BASE_CLASSES, BUTTON_VARIANT_CLASSES} from '../Button/Button.js';
 
@@ -53,7 +53,7 @@ export function getPageItems(
 }
 
 export interface PaginationProps extends Omit<
-  JSX.HTMLAttributes<HTMLElement>,
+  NavHTMLAttributes<HTMLElement>,
   'onChange'
 > {
   /** Total number of pages. Nothing renders when it's 1 or less. */

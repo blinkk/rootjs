@@ -1,5 +1,9 @@
 import {IconChevronDown, IconChevronRight} from '@tabler/icons-preact';
-import type {ComponentChildren, JSX} from 'preact';
+import type {
+  AnchorHTMLAttributes,
+  ComponentChildren,
+  HTMLAttributes,
+} from 'preact';
 import {createContext} from 'preact';
 import {
   useCallback,
@@ -21,7 +25,7 @@ interface AccordionContextValue {
 const AccordionContext = createContext<AccordionContextValue | null>(null);
 
 export interface AccordionProps extends Omit<
-  JSX.HTMLAttributes<HTMLDivElement>,
+  HTMLAttributes<HTMLDivElement>,
   'value' | 'onChange'
 > {
   /**
@@ -110,7 +114,7 @@ export function Accordion(props: AccordionProps) {
 }
 
 export interface AccordionItemProps extends Omit<
-  JSX.HTMLAttributes<HTMLDivElement>,
+  HTMLAttributes<HTMLDivElement>,
   'value' | 'label'
 > {
   /** Identifies the item in the accordion's `value`. */
@@ -131,7 +135,7 @@ export interface AccordionItemProps extends Omit<
    * Extra props for the label's link (with `href`), e.g. `aria-current` or
    * `target`.
    */
-  linkProps?: Omit<JSX.HTMLAttributes<HTMLAnchorElement>, 'href'>;
+  linkProps?: Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>;
   /**
    * Keeps the content rendered (just hidden) while the item is closed,
    * preserving its state. By default it's unmounted.
@@ -257,7 +261,7 @@ export function AccordionItem(props: AccordionItemProps) {
         <div className="Accordion__header flex items-center transition-colors hover:bg-surface-hover">
           {chevronLeft && toggle}
           <a
-            {...linkProps}
+            {...(linkProps as any)}
             id={`${id}-label`}
             href={href}
             className={cn(

@@ -1,4 +1,10 @@
-import type {ComponentChildren, FunctionComponent, JSX, Ref} from 'preact';
+import type {
+  AnchorHTMLAttributes,
+  ButtonHTMLAttributes,
+  ComponentChildren,
+  FunctionComponent,
+  Ref,
+} from 'preact';
 import {forwardRef} from 'preact/compat';
 import {cn} from '../../utils/classes.js';
 import {Spinner} from '../Spinner/Spinner.js';
@@ -95,12 +101,12 @@ interface ButtonOwnProps {
 }
 
 type ButtonAsButton = ButtonOwnProps &
-  Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, keyof ButtonOwnProps> & {
+  Omit<ButtonHTMLAttributes<HTMLButtonElement>, keyof ButtonOwnProps> & {
     href?: undefined;
   };
 
 type ButtonAsLink = ButtonOwnProps &
-  Omit<JSX.AnchorHTMLAttributes<HTMLAnchorElement>, keyof ButtonOwnProps> & {
+  Omit<AnchorHTMLAttributes<HTMLAnchorElement>, keyof ButtonOwnProps> & {
     /** Renders the button as a link. */
     href: string;
     disabled?: boolean;
@@ -188,7 +194,7 @@ export const Button = forwardRef<
     const inactive = disabled || loading;
     return (
       <a
-        {...anchorProps}
+        {...(anchorProps as any)}
         ref={ref as Ref<HTMLAnchorElement>}
         href={inactive ? undefined : href}
         aria-disabled={inactive || undefined}

@@ -1,7 +1,7 @@
 declare module 'preact' {
   namespace JSX {
     interface IntrinsicElements {
-      'root-drawer': preact.JSX.HTMLAttributes;
+      'root-drawer': preact.HTMLAttributes;
     }
   }
 }

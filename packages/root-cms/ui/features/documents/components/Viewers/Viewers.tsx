@@ -89,7 +89,7 @@ Viewers.Avatars = (props: ViewersProps) => {
         <Avatar
           className="Viewers__avatar"
           alt={`${overflow} more viewers`}
-          style={{width: 30, height: 30}}
+          style={{width: '30px', height: '30px'}}
         >
           +{overflow}
         </Avatar>

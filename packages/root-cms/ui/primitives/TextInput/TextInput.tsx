@@ -1,5 +1,5 @@
 import './TextInput.css';
-import type {ComponentChildren, JSX} from 'preact';
+import type {ComponentChildren, InputHTMLAttributes} from 'preact';
 import {forwardRef} from 'preact/compat';
 import {type ClassNames, cn} from '../../utils/classes.js';
 import {
@@ -94,7 +94,7 @@ export interface InputChromeProps extends FieldLabelProps {
 }
 
 export type TextInputProps = InputChromeProps &
-  Omit<JSX.InputHTMLAttributes<HTMLInputElement>, keyof InputChromeProps>;
+  Omit<InputHTMLAttributes<HTMLInputElement>, keyof InputChromeProps>;
 
 /**
  * A single-line text input, with an optional label, help text and error.
@@ -153,7 +153,7 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(
           </span>
         )}
         <input
-          {...inputProps}
+          {...(inputProps as any)}
           {...control}
           ref={ref}
           type={type}

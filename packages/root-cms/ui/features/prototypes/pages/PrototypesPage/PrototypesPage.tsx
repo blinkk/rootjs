@@ -15,7 +15,7 @@ import {
   IconTrash,
   IconX,
 } from '@tabler/icons-preact';
-import type {ComponentChildren, JSX} from 'preact';
+import type {ComponentChildren, TargetedEvent} from 'preact';
 import {useCallback, useEffect, useId, useMemo, useState} from 'preact/hooks';
 import type {
   PrototypeBoardStatus,
@@ -990,7 +990,7 @@ function RenamePrototypeDialog(props: {
     props.onClose();
   }
 
-  async function handleSubmit(e: JSX.TargetedEvent<HTMLFormElement>) {
+  async function handleSubmit(e: TargetedEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!props.board || saving) {
       return;

@@ -88,7 +88,7 @@ function BeetIcon() {
 }
 
 /** Wide garden hero illustration proportioned for the single-device desktop preview. */
-function WideGardenScene(props: {style?: preact.JSX.CSSProperties}) {
+function WideGardenScene(props: {style?: preact.CSSProperties}) {
   const rows: Array<{
     y: number;
     kind: VeggieKind;

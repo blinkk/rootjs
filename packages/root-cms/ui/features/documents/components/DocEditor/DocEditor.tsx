@@ -958,7 +958,9 @@ function resolveHistoryFieldElement(
  * deeplink functionality highlights the field and scrolls it into view
  * (opening collapsed drawers along the way).
  */
-DocEditor.HistoryDeeplink = (props: {rootRef: RefObject<HTMLDivElement>}) => {
+DocEditor.HistoryDeeplink = (props: {
+  rootRef: RefObject<HTMLDivElement | null>;
+}) => {
   const deeplink = useDeeplink();
   const deeplinkRef = useRef(deeplink);
   deeplinkRef.current = deeplink;
@@ -1021,7 +1023,9 @@ function getFocusedFieldKey(
  * edited. Focus moving outside of the editor (e.g. into a modal or the
  * preview) keeps the last focused field.
  */
-DocEditor.FocusTracker = (props: {rootRef: RefObject<HTMLDivElement>}) => {
+DocEditor.FocusTracker = (props: {
+  rootRef: RefObject<HTMLDivElement | null>;
+}) => {
   const controller = useViewersController();
 
   useEffect(() => {

@@ -37,7 +37,7 @@
   },
   "dependencies": {
     "body-parser": "2.4.0",
-    "commander": "15.0.0",
+    "commander": "15.1.0",
     "kleur": "4.1.5",
     "micromatch": "4.0.8"
   },
@@ -47,11 +47,11 @@
   },
   "devDependencies": {
     "@blinkk/root": "workspace:*",
-    "@types/body-parser": "1.19.6",
+    "@types/body-parser": "2.2.0",
     "@types/micromatch": "4.0.10",
-    "@types/node": "25.9.1",
+    "@types/node": "24.19.5",
     "esbuild": "0.28.2",
-    "preact": "10.29.8",
-    "typescript": "7.0.2"
+    "preact": "11.3.0",
+    "typescript": "7.1.2"
   }
 }

@@ -2,9 +2,9 @@ import '../../../../styles/tailwind.out.css';
 import '../../../../styles/global.css';
 import '../../../../styles/theme.css';
 
-import {render} from '@testing-library/preact';
+import {cleanup, render} from '@testing-library/preact';
 import {Timestamp} from 'firebase/firestore';
-import {beforeAll, describe, expect, it} from 'vitest';
+import {afterEach, beforeAll, describe, expect, it} from 'vitest';
 import {page} from 'vitest/browser';
 import {setDocToCache} from '../../../documents/doc-cache.js';
 import {CMSDoc} from '../../../documents/doc.js';
@@ -30,6 +30,10 @@ describe('DocPreviewCard', () => {
       db: {},
       user: {email: 'test@example.com'},
     } as any;
+  });
+
+  afterEach(() => {
+    cleanup();
   });
 
   function mockTimestamp(millis: number): Timestamp {

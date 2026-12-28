@@ -1,4 +1,10 @@
-import type {ComponentChildren, FunctionComponent, JSX, Ref} from 'preact';
+import type {
+  AnchorHTMLAttributes,
+  ComponentChildren,
+  FunctionComponent,
+  HTMLAttributes,
+  Ref,
+} from 'preact';
 import {forwardRef} from 'preact/compat';
 import {cn} from '../../utils/classes.js';
 
@@ -83,12 +89,12 @@ interface BadgeOwnProps {
 }
 
 type BadgeAsSpan = BadgeOwnProps &
-  Omit<JSX.HTMLAttributes<HTMLSpanElement>, keyof BadgeOwnProps> & {
+  Omit<HTMLAttributes<HTMLSpanElement>, keyof BadgeOwnProps> & {
     href?: undefined;
   };
 
 type BadgeAsLink = BadgeOwnProps &
-  Omit<JSX.AnchorHTMLAttributes<HTMLAnchorElement>, keyof BadgeOwnProps> & {
+  Omit<AnchorHTMLAttributes<HTMLAnchorElement>, keyof BadgeOwnProps> & {
     /** Renders the badge as a link. */
     href: string;
   };
@@ -154,7 +160,7 @@ export const Badge = forwardRef<
   if (rest.href !== undefined) {
     return (
       <a
-        {...(rest as BadgeAsLink)}
+        {...(rest as AnchorHTMLAttributes<HTMLAnchorElement>)}
         ref={ref as Ref<HTMLAnchorElement>}
         className={classes}
       >

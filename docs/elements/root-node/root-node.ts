@@ -6,7 +6,7 @@ import {
 declare module 'preact' {
   namespace JSX {
     interface IntrinsicElements {
-      'root-node': preact.JSX.HTMLAttributes;
+      'root-node': preact.HTMLAttributes;
     }
   }
 }

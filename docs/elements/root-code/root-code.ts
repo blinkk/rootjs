@@ -3,7 +3,7 @@ import hljs from 'highlight.js/lib/common';
 declare module 'preact' {
   namespace JSX {
     interface IntrinsicElements {
-      'root-code': preact.JSX.HTMLAttributes;
+      'root-code': preact.HTMLAttributes;
     }
   }
 }

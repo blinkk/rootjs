@@ -1,9 +1,9 @@
-import type {JSX} from 'preact';
+import type {HTMLAttributes} from 'preact';
 import {cn} from '../../utils/classes.js';
 import {Spinner, type SpinnerSize} from '../Spinner/Spinner.js';
 
 export interface LoadingOverlayProps extends Omit<
-  JSX.HTMLAttributes<HTMLDivElement>,
+  HTMLAttributes<HTMLDivElement>,
   'label'
 > {
   /** Whether the overlay shows. Renders nothing when false. */

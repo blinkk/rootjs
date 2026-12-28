@@ -28,15 +28,15 @@
   "dependencies": {
     "@blinkk/root": "workspace:*",
     "@blinkk/root-cms": "workspace:*",
-    "@tabler/icons-preact": "3.48.0",
-    "firebase-admin": "14.5.1",
-    "firebase-functions": "7.4.0",
-    "highlight.js": "11.12.0",
-    "preact": "10.29.8"
+    "@tabler/icons-preact": "3.62.0",
+    "firebase-admin": "14.7.0",
+    "firebase-functions": "7.4.1",
+    "highlight.js": "11.13.0",
+    "preact": "11.3.0"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
-    "playwright": "1.63.0",
+    "playwright": "1.66.1",
     "typescript-api": "npm:typescript@6.0.3"
   }
 }

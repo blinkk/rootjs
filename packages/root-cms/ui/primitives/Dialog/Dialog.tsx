@@ -1,7 +1,12 @@
 import './Dialog.css';
 
 import {IconX} from '@tabler/icons-preact';
-import type {ComponentChildren, FunctionComponent, JSX, Ref} from 'preact';
+import type {
+  ComponentChildren,
+  DialogHTMLAttributes,
+  FunctionComponent,
+  Ref,
+} from 'preact';
 import {createContext} from 'preact';
 import {createPortal, forwardRef} from 'preact/compat';
 import {
@@ -107,7 +112,7 @@ interface DialogOwnProps {
 
 export type DialogProps = DialogOwnProps &
   Omit<
-    JSX.HTMLAttributes<HTMLDialogElement>,
+    DialogHTMLAttributes<HTMLDialogElement>,
     keyof DialogOwnProps | 'onCancel'
   >;
 

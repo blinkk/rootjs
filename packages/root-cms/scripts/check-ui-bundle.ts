@@ -13,7 +13,8 @@ const METAFILE = path.resolve(import.meta.dirname, '../dist/ui-meta.json');
 
 /** Packages that must not load at startup. */
 const BANNED_PACKAGES = [
-  '@ag-grid-community',
+  'ag-grid-community',
+  'ag-grid-react',
   '@ai-sdk',
   '@hello-pangea/dnd',
   '@lexical',

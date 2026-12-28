@@ -149,7 +149,7 @@ describe('FieldHistory', () => {
       .element(page.getByText('current-user@example.com'))
       .toBeVisible();
     await expect
-      .element(page.getByText('Only the formatting or embedded content'))
+      .element(page.getByText(/Only the formatting or embedded content/))
       .toBeVisible();
     await expect
       .element(element)

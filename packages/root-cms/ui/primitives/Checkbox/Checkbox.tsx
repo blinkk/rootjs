@@ -1,5 +1,5 @@
 import {IconCheck, IconMinus} from '@tabler/icons-preact';
-import type {JSX} from 'preact';
+import type {InputHTMLAttributes} from 'preact';
 import {forwardRef} from 'preact/compat';
 import {useLayoutEffect, useRef} from 'preact/hooks';
 import {useMergedRef} from '../../hooks/useMergedRef.js';
@@ -78,7 +78,7 @@ interface CheckboxOwnProps extends FieldLabelProps {
 }
 
 export type CheckboxProps = CheckboxOwnProps &
-  Omit<JSX.InputHTMLAttributes<HTMLInputElement>, keyof CheckboxOwnProps>;
+  Omit<InputHTMLAttributes<HTMLInputElement>, keyof CheckboxOwnProps>;
 
 /**
  * A checkbox with an optional label, help text and error. Replaces
@@ -139,7 +139,7 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(
           )}
         >
           <input
-            {...inputProps}
+            {...(inputProps as any)}
             {...control}
             ref={setRefs}
             type="checkbox"

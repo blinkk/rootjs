@@ -1,4 +1,11 @@
-import type {ComponentChildren, JSX, VNode} from 'preact';
+import type {
+  AnchorHTMLAttributes,
+  ButtonHTMLAttributes,
+  ComponentChildren,
+  HTMLAttributes,
+  TargetedKeyboardEvent,
+  VNode,
+} from 'preact';
 import {createContext} from 'preact';
 import {useContext, useEffect, useId, useMemo, useRef} from 'preact/hooks';
 import {useMergedRef} from '../../hooks/useMergedRef.js';
@@ -27,7 +34,7 @@ export type MenuOpenChangeReason =
   'trigger' | 'select' | 'escape' | 'outside' | 'tab';
 
 export interface MenuProps extends Omit<
-  JSX.HTMLAttributes<HTMLDivElement>,
+  HTMLAttributes<HTMLDivElement>,
   'label' | 'width'
 > {
   /**
@@ -192,7 +199,7 @@ export function Menu(props: MenuProps) {
     }
   }
 
-  function onMenuKeyDown(e: JSX.TargetedKeyboardEvent<HTMLDivElement>) {
+  function onMenuKeyDown(e: TargetedKeyboardEvent<HTMLDivElement>) {
     onKeyDown?.(e);
     const menu = e.currentTarget;
     const items = getItems(menu);
@@ -356,12 +363,12 @@ interface MenuItemOwnProps {
 }
 
 type MenuItemAsButton = MenuItemOwnProps &
-  Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, keyof MenuItemOwnProps> & {
+  Omit<ButtonHTMLAttributes<HTMLButtonElement>, keyof MenuItemOwnProps> & {
     href?: undefined;
   };
 
 type MenuItemAsLink = MenuItemOwnProps &
-  Omit<JSX.AnchorHTMLAttributes<HTMLAnchorElement>, keyof MenuItemOwnProps> & {
+  Omit<AnchorHTMLAttributes<HTMLAnchorElement>, keyof MenuItemOwnProps> & {
     /** Renders the item as a link. */
     href: string;
   };

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import {
   ComponentChildren,
+  ComponentProps,
   ComponentType,
   VNode,
   options as preactOptions,
@@ -81,13 +82,13 @@ const CONTENT_TYPES: Record<string, string> = {
 
 interface RenderHtmlOptions {
   /** Attrs passed to the <html> tag, e.g. `{lang: 'en'}`. */
-  htmlAttrs?: preact.JSX.HTMLAttributes<HTMLHtmlElement>;
+  htmlAttrs?: ComponentProps<'html'>;
   /** Attrs passed to the <head> tag. */
-  headAttrs?: preact.JSX.HTMLAttributes<HTMLHeadElement>;
+  headAttrs?: ComponentProps<'head'>;
   /** Child components for the <head> tag. */
   headComponents?: ComponentChildren[];
   /** Attrs passed to the <body> tag. */
-  bodyAttrs?: preact.JSX.HTMLAttributes<HTMLBodyElement>;
+  bodyAttrs?: ComponentProps<'body'>;
   /**
    * Overrides the JSX render mode. If not provided, defaults to the
    * `jsxRenderer.mode` specified in `root.config.ts`.

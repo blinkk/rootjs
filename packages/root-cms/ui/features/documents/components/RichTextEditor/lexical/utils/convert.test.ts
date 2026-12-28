@@ -144,7 +144,7 @@ describe('paragraph sizes', () => {
     );
     editor.update(
       () => {
-        $getRoot().getFirstChildOrThrow<SizedParagraphNode>().selectEnd();
+        ($getRoot().getFirstChildOrThrow() as SizedParagraphNode).selectEnd();
         const selection = $getSelection();
         if ($isRangeSelection(selection)) {
           selection.insertParagraph();

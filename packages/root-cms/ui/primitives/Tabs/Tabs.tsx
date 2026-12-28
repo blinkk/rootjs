@@ -1,4 +1,8 @@
-import type {ComponentChildren, JSX} from 'preact';
+import type {
+  ButtonHTMLAttributes,
+  ComponentChildren,
+  HTMLAttributes,
+} from 'preact';
 import {createContext} from 'preact';
 import {useCallback, useContext, useId, useMemo, useState} from 'preact/hooks';
 import {cn} from '../../utils/classes.js';
@@ -26,7 +30,7 @@ function idPart(value: string) {
 }
 
 export interface TabsProps extends Omit<
-  JSX.HTMLAttributes<HTMLDivElement>,
+  HTMLAttributes<HTMLDivElement>,
   'value' | 'onChange'
 > {
   /** The selected tab's value, when controlled. */
@@ -100,7 +104,7 @@ export function Tabs(props: TabsProps) {
   );
 }
 
-export interface TabListProps extends JSX.HTMLAttributes<HTMLDivElement> {
+export interface TabListProps extends HTMLAttributes<HTMLDivElement> {
   /** Names the set of tabs for screen readers, e.g. "Release views". */
   'aria-label'?: string;
   className?: string;
@@ -164,7 +168,7 @@ export function TabList(props: TabListProps) {
 }
 
 export interface TabProps extends Omit<
-  JSX.ButtonHTMLAttributes<HTMLButtonElement>,
+  ButtonHTMLAttributes<HTMLButtonElement>,
   'value' | 'icon'
 > {
   /** Identifies the tab and its `TabPanel`. */
@@ -229,7 +233,7 @@ export function Tab(props: TabProps) {
 }
 
 export interface TabPanelProps extends Omit<
-  JSX.HTMLAttributes<HTMLDivElement>,
+  HTMLAttributes<HTMLDivElement>,
   'value'
 > {
   /** The `value` of the `Tab` that shows this panel. */

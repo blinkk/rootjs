@@ -632,7 +632,7 @@ function DocumentPageSidePanel(props: DocumentPageSidePanelProps) {
   const [width, setWidth] = useState(savedWidth);
   const dividerRef = useRef<HTMLDivElement>(null);
   const widthRef = useRef(width);
-  const dragCleanupRef = useRef<() => void>();
+  const dragCleanupRef = useRef<(() => void) | undefined>(undefined);
 
   const startDragging = useCallback(() => {
     const layout = dividerRef.current?.parentElement;

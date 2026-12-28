@@ -1,7 +1,7 @@
-import type {JSX} from 'preact';
+import type {HTMLAttributes} from 'preact';
 import {cn} from '../../utils/classes.js';
 
-export interface SkeletonProps extends JSX.HTMLAttributes<HTMLDivElement> {
+export interface SkeletonProps extends HTMLAttributes<HTMLDivElement> {
   /**
    * `block` (a rectangle; size it with classes, e.g. `h-24 w-full`),
    * `text` (one or more lines of body text) or `circle` (an avatar; size it

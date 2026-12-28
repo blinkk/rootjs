@@ -1,5 +1,13 @@
 import {IconSelector, IconX} from '@tabler/icons-preact';
-import type {ComponentChildren, JSX, Ref, VNode} from 'preact';
+import type {
+  ComponentChildren,
+  HTMLAttributes,
+  Ref,
+  TargetedFocusEvent,
+  TargetedKeyboardEvent,
+  TargetedMouseEvent,
+  VNode,
+} from 'preact';
 import {forwardRef} from 'preact/compat';
 import {useLayoutEffect, useMemo, useState} from 'preact/hooks';
 import {type ClassNames, cn} from '../../utils/classes.js';
@@ -130,7 +138,7 @@ interface SelectOwnProps<
 
 /** Native props, for the control. */
 type NativeControlProps = Omit<
-  JSX.HTMLAttributes<HTMLElement>,
+  HTMLAttributes<HTMLElement>,
   | 'value'
   | 'defaultValue'
   | 'onChange'
@@ -300,7 +308,7 @@ export const Select = forwardRef<HTMLElement, SelectProps>((props, ref) => {
     combobox.close('choose');
   }
 
-  function onControlKeyDown(e: JSX.TargetedKeyboardEvent<HTMLElement>) {
+  function onControlKeyDown(e: TargetedKeyboardEvent<HTMLElement>) {
     (onKeyDown as ((e: KeyboardEvent) => void) | undefined)?.(e);
     if (disabled || e.defaultPrevented) {
       return;
@@ -360,7 +368,7 @@ export const Select = forwardRef<HTMLElement, SelectProps>((props, ref) => {
     }
   }
 
-  function onControlClick(e: JSX.TargetedMouseEvent<HTMLElement>) {
+  function onControlClick(e: TargetedMouseEvent<HTMLElement>) {
     (onClick as ((e: MouseEvent) => void) | undefined)?.(e);
     if (disabled || e.defaultPrevented) {
       return;
@@ -372,7 +380,7 @@ export const Select = forwardRef<HTMLElement, SelectProps>((props, ref) => {
     }
   }
 
-  function onControlBlur(e: JSX.TargetedFocusEvent<HTMLElement>) {
+  function onControlBlur(e: TargetedFocusEvent<HTMLElement>) {
     (onBlur as ((e: FocusEvent) => void) | undefined)?.(e);
     const next = e.relatedTarget as Node | null;
     if (!next || !combobox.floating?.contains(next)) {
@@ -424,7 +432,7 @@ export const Select = forwardRef<HTMLElement, SelectProps>((props, ref) => {
       )}
       {searchable ? (
         <input
-          {...(rest as JSX.HTMLAttributes<HTMLInputElement>)}
+          {...(rest as HTMLAttributes<HTMLInputElement>)}
           {...control}
           {...ariaProps}
           ref={ref as Ref<HTMLInputElement>}
@@ -448,7 +456,7 @@ export const Select = forwardRef<HTMLElement, SelectProps>((props, ref) => {
         />
       ) : (
         <button
-          {...(rest as JSX.HTMLAttributes<HTMLButtonElement>)}
+          {...(rest as HTMLAttributes<HTMLButtonElement>)}
           {...control}
           {...ariaProps}
           ref={ref as Ref<HTMLButtonElement>}
