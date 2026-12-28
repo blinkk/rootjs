@@ -17,13 +17,21 @@ import {IconPaperclip, IconRobot, IconSend2, IconX} from '@tabler/icons-preact';
 import type {UIMessage} from 'ai';
 import {lastAssistantMessageIsCompleteWithToolCalls} from 'ai';
 import {useCallback, useEffect, useMemo, useRef, useState} from 'preact/hooks';
-import {BouncingLoader} from '../../../../components/BouncingLoader/BouncingLoader.js';
+import {isTransientAiError} from '../../../../../shared/ai/errors.js';
+import {
+  type AiRateLimitRetryState,
+  formatRateLimitRetryLabel,
+} from '../../../../../shared/ai/rate-limit.js';
 import {Markdown} from '../../../../components/Markdown/Markdown.js';
 import {uploadFileToGCS} from '../../../../integrations/gcs.js';
 import {IconButton} from '../../../../primitives/IconButton/IconButton.js';
 import {Spinner} from '../../../../primitives/Spinner/Spinner.js';
 import {Tooltip} from '../../../../primitives/Tooltip/Tooltip.js';
 import {cn} from '../../../../utils/classes.js';
+import {
+  AiActivityGroup,
+  segmentAssistantParts,
+} from '../AiActivityGroup/AiActivityGroup.js';
 import {ChatErrorNotice} from '../ChatErrorNotice/ChatErrorNotice.js';
 import {IconRootAI} from '../IconRootAI/IconRootAI.js';
 import {createClientChatTransport} from '../RootAIChat/clientChatTransport.js';
@@ -33,9 +41,6 @@ import {
   maybeAuthorizeGoogle,
 } from '../RootAIChat/clientGoogleTools.js';
 import {executeCmsTool} from '../RootAIChat/cmsToolHandlers.js';
-// Tool-call and reasoning UI is shared with the Root AI page (`RootAIChat`),
-// so the two surfaces stay visually consistent.
-import {ReasoningPartView, ToolPartView} from '../RootAIChat/RootAIChat.js';
 
 /** Result emitted by the "Edit with AI" chat to the parent modal. */
 export interface AiResponse {
@@ -134,12 +139,13 @@ export function ChatPanel(props: ChatPanelProps) {
     );
   }
 
+  const models = config!.models!;
   const defaultModel =
-    config!.models!.find((m) => m.id === config!.defaultModel) ||
-    config!.models![0];
+    models.find((m) => m.id === config!.defaultModel) || models[0];
   return (
     <ChatPanelInner
       model={defaultModel}
+      models={models}
       editModeData={props.editModeData}
       onEditModeResponse={props.onEditModeResponse}
       welcome={props.children}
@@ -149,10 +155,17 @@ export function ChatPanel(props: ChatPanelProps) {
 
 function ChatPanelInner(props: {
   model: ModelInfo;
+  models: ModelInfo[];
   editModeData?: Record<string, any> | null;
   onEditModeResponse?: (data: AiResponse) => void;
   welcome?: preact.ComponentChildren;
 }) {
+  const [activeModel, setActiveModel] = useState<ModelInfo>(props.model);
+  const activeModelRef = useRef<ModelInfo>(activeModel);
+  activeModelRef.current = activeModel;
+  const [retryState, setRetryState] = useState<AiRateLimitRetryState | null>(
+    null
+  );
   // Latest editModeData is sent on every request so the model always edits
   // against the user's current JSON (including any manual tweaks made
   // mid-conversation in the JSON tab).
@@ -166,15 +179,16 @@ function ChatPanelInner(props: {
   const transport = useMemo(
     () =>
       createClientChatTransport({
-        loadTurnConfig: async () => {
+        loadTurnConfig: async (abortSignal) => {
           const res = await fetch('/cms/api/ai.edit.prepare', {
             method: 'POST',
             credentials: 'include',
             headers: {'content-type': 'application/json'},
             body: JSON.stringify({
-              modelId: props.model.id,
+              modelId: activeModelRef.current.id,
               editData: editDataRef.current,
             }),
+            ...(abortSignal ? {signal: abortSignal} : {}),
           });
           const data = await res.json();
           if (!res.ok || !data.success) {
@@ -192,8 +206,9 @@ function ChatPanelInner(props: {
           model.capabilities.tools
             ? {...createReadOnlyClientCmsTools(), ...createClientGoogleTools()}
             : {},
+        onRetryStatus: setRetryState,
       }),
-    [props.model.id]
+    []
   );
 
   const onResponseRef = useRef(props.onEditModeResponse);
@@ -230,6 +245,17 @@ function ChatPanelInner(props: {
   });
 
   const isStreaming = status === 'streaming' || status === 'submitted';
+
+  useEffect(() => {
+    if (!isStreaming) {
+      setRetryState(null);
+    }
+  }, [isStreaming]);
+
+  const fallbackModel =
+    error && isTransientAiError(error)
+      ? props.models.find((m) => m.id !== activeModel.id)
+      : undefined;
 
   // Whenever the latest assistant message changes, try to extract a
   // proposed JSON object from its text and bubble it up to the modal.
@@ -270,6 +296,7 @@ function ChatPanelInner(props: {
       <ChatTranscript
         messages={messages}
         isStreaming={isStreaming}
+        retryState={retryState}
         welcome={props.welcome}
       />
       {error && (
@@ -277,12 +304,23 @@ function ChatPanelInner(props: {
           className="AiEditModal__ChatPanel__error my-2 shrink-0"
           error={error}
           busy={isStreaming}
+          fallbackModelLabel={fallbackModel?.label}
+          onRetryWithFallback={
+            fallbackModel
+              ? () => {
+                  activeModelRef.current = fallbackModel;
+                  setActiveModel(fallbackModel);
+                  clearError();
+                  void regenerate();
+                }
+              : undefined
+          }
           onRetry={() => regenerate()}
           onDismiss={clearError}
         />
       )}
       <ChatComposer
-        canAttach={props.model.capabilities.attachments}
+        canAttach={activeModel.capabilities.attachments}
         isStreaming={isStreaming}
         onStop={stop}
         onSend={async (text, attachments) => {
@@ -317,9 +355,18 @@ const TRANSCRIPT_CLASSES =
 function ChatTranscript(props: {
   messages: UIMessage[];
   isStreaming: boolean;
+  retryState?: AiRateLimitRetryState | null;
   welcome?: preact.ComponentChildren;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!props.retryState) {
+      return;
+    }
+    const id = window.setInterval(() => setTick((n) => n + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [props.retryState]);
   useEffect(() => {
     const el = ref.current;
     if (el) {
@@ -353,15 +400,44 @@ function ChatTranscript(props: {
     );
   }
 
+  const lastMessage = props.messages[props.messages.length - 1];
+  const retryLabel = props.retryState
+    ? formatRateLimitRetryLabel(props.retryState)
+    : '';
+  const showPendingAssistant =
+    props.isStreaming && lastMessage?.role !== 'assistant';
+
   return (
     <div className={TRANSCRIPT_CLASSES} ref={ref}>
       <div className="AiEditModal__ChatPanel__transcript__inner flex flex-col gap-3">
-        {props.messages.map((m) => (
-          <MessageView key={m.id} message={m} />
-        ))}
-        {props.isStreaming && (
-          <div className="RootAIChat__streamingIndicator mt-2 pl-11">
-            <BouncingLoader size={6} />
+        {props.messages.map((m, idx) => {
+          const isLastAssistant =
+            idx === props.messages.length - 1 && m.role === 'assistant';
+          return (
+            <MessageView
+              key={m.id}
+              message={m}
+              isStreaming={props.isStreaming && isLastAssistant}
+              retryLabel={isLastAssistant ? retryLabel : ''}
+            />
+          );
+        })}
+        {showPendingAssistant && (
+          <div className="AiEditModal__ChatPanel__message AiEditModal__ChatPanel__message--assistant flex items-start gap-2">
+            <div className="AiEditModal__ChatPanel__message__avatar flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-chip text-muted">
+              <IconRobot size={18} />
+            </div>
+            <div className="AiEditModal__ChatPanel__message__body min-w-0 flex-1">
+              <div className="AiEditModal__ChatPanel__message__username mb-0.5 text-sm font-semibold text-muted">
+                Root AI
+              </div>
+              <AiActivityGroup
+                parts={[]}
+                isActive
+                phaseLabel={retryLabel || 'Thinking…'}
+                overrideWithPhaseLabel={Boolean(retryLabel)}
+              />
+            </div>
           </div>
         )}
       </div>
@@ -369,11 +445,34 @@ function ChatTranscript(props: {
   );
 }
 
-function MessageView(props: {message: UIMessage}) {
-  const message = props.message;
+/** Returns true when `text` ends inside an unclosed fenced code block. */
+function hasUnclosedCodeFence(text: string): boolean {
+  return (text.match(/```/g) || []).length % 2 === 1;
+}
+
+function MessageView(props: {
+  message: UIMessage;
+  isStreaming?: boolean;
+  retryLabel?: string;
+}) {
+  const {message, isStreaming = false, retryLabel = ''} = props;
   const isUser = message.role === 'user';
   const username = isUser ? 'You' : 'Root AI';
   const photoURL = isUser ? window.firebase.user?.photoURL : null;
+
+  const rawAssistantText = isUser ? '' : collectAssistantText(message);
+  const isStreamingHiddenJson =
+    !isUser && isStreaming && hasUnclosedCodeFence(rawAssistantText);
+  const segments = isUser
+    ? []
+    : segmentAssistantParts(message.parts || [], {
+        hasVisibleText: (text) => Boolean(stripLastJsonBlock(text)),
+      });
+  const tailSegment = segments[segments.length - 1];
+  const activePhaseLabel =
+    retryLabel ||
+    (isStreamingHiddenJson ? 'Drafting JSON changes…' : 'Thinking…');
+
   return (
     <div
       className={cn(
@@ -398,9 +497,49 @@ function MessageView(props: {message: UIMessage}) {
           {username}
         </div>
         <div className="AiEditModal__ChatPanel__message__parts flex flex-col gap-1.5">
-          {(message.parts || []).map((part, i) => (
-            <PartView key={i} part={part} />
-          ))}
+          {isUser ? (
+            (message.parts || []).map((part, i) => (
+              <PartView key={i} part={part} />
+            ))
+          ) : (
+            <>
+              {segments.length === 0 && isStreaming && (
+                <AiActivityGroup
+                  parts={[]}
+                  isActive
+                  phaseLabel={activePhaseLabel}
+                  overrideWithPhaseLabel={Boolean(retryLabel)}
+                  inspectableTools
+                />
+              )}
+              {segments.map((seg, i) =>
+                seg.kind === 'activity' ? (
+                  <AiActivityGroup
+                    key={`activity-${i}`}
+                    parts={seg.parts}
+                    isActive={isStreaming && i === segments.length - 1}
+                    phaseLabel={activePhaseLabel}
+                    overrideWithPhaseLabel={
+                      Boolean(retryLabel) || isStreamingHiddenJson
+                    }
+                    inspectableTools
+                  />
+                ) : (
+                  <PartView key={seg.index} part={seg.part} />
+                )
+              )}
+              {segments.length > 0 &&
+                tailSegment?.kind !== 'activity' &&
+                (isStreamingHiddenJson || Boolean(retryLabel)) && (
+                  <AiActivityGroup
+                    parts={[]}
+                    isActive
+                    phaseLabel={retryLabel || 'Drafting JSON changes…'}
+                    overrideWithPhaseLabel
+                  />
+                )}
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -425,20 +564,8 @@ function PartView(props: {part: any}) {
       </div>
     );
   }
-  if (part.type === 'reasoning') {
-    return <ReasoningPartView text={part.text} />;
-  }
   if (part.type === 'file') {
     return <FilePartView part={part} />;
-  }
-  if (typeof part.type === 'string' && part.type.startsWith('tool-')) {
-    return <ToolPartView part={part} />;
-  }
-  if (part.type === 'dynamic-tool') {
-    return <ToolPartView part={part} />;
-  }
-  if (part.type === 'step-start') {
-    return null;
   }
   return null;
 }

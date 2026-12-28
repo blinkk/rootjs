@@ -24,6 +24,7 @@ import {Button} from '../../../../primitives/Button/Button.js';
 import {Dialog} from '../../../../primitives/Dialog/Dialog.js';
 import {Menu, MenuDivider, MenuItem} from '../../../../primitives/Menu/Menu.js';
 import {useModals} from '../../../../primitives/modals/ModalsProvider.js';
+import {Spinner} from '../../../../primitives/Spinner/Spinner.js';
 import {TextInput} from '../../../../primitives/TextInput/TextInput.js';
 import {showNotification} from '../../../../primitives/Toast/toastStore.js';
 import {cn} from '../../../../utils/classes.js';
@@ -55,6 +56,8 @@ export interface PrototypeTopBarProps {
   activePanel: PrototypeSidePanel;
   /** Whether Root AI is enabled for the project. */
   aiAvailable: boolean;
+  /** Whether Root AI is actively streaming a turn in the background. */
+  aiStreaming?: boolean;
   /** Whether the user can edit this board. */
   canEdit: boolean;
   /** Whether an image export is currently in flight. */
@@ -94,6 +97,7 @@ export function PrototypeTopBar(props: PrototypeTopBarProps) {
     openCommentCount,
     activePanel,
     aiAvailable,
+    aiStreaming = false,
     canEdit,
     exporting = false,
     onSelectPage,
@@ -476,7 +480,7 @@ export function PrototypeTopBar(props: PrototypeTopBarProps) {
                 className={cn(SEGMENTED_GROUP_BUTTON_CLASSES, 'shadow-sm')}
                 aria-pressed={activePanel === 'ai'}
                 aria-label="Edit with AI"
-                icon={<IconRobot />}
+                icon={aiStreaming ? <Spinner size="sm" /> : <IconRobot />}
                 onClick={() => onTogglePanel('ai')}
               >
                 <span className="PrototypeTopBar__segmentLabel hidden md:inline">

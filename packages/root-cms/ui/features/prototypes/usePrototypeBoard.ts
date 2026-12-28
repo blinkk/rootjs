@@ -426,7 +426,24 @@ export function usePrototypeBoard(boardId: string): UsePrototypeBoardResult {
     }
     try {
       const next = withAnnotations(await apiGetPrototypeBoard(boardId));
-      setBundle(next);
+      setBundle((prev) => {
+        if (!prev) {
+          return next;
+        }
+        const prevHeights = new Map(
+          prev.frames.map((frame) => [frame.id, frame.cachedHeight])
+        );
+        return {
+          ...next,
+          frames: next.frames.map((frame) => {
+            const cachedHeight =
+              frame.cachedHeight ?? prevHeights.get(frame.id);
+            return cachedHeight !== undefined
+              ? {...frame, cachedHeight}
+              : frame;
+          }),
+        };
+      });
       committedSnapshotRef.current = extractHistorySnapshot(next);
       aiTurnCapturedRef.current = false;
       setError(null);

@@ -2,6 +2,7 @@ import {APICallError, RetryError} from 'ai';
 import {describe, expect, test} from 'vitest';
 import {
   formatAiErrorMessage,
+  isRateLimitAiError,
   isTransientAiError,
   unwrapAiError,
 } from './errors.js';
@@ -71,6 +72,14 @@ describe('formatAiErrorMessage', () => {
     });
     expect(formatAiErrorMessage(retry)).toBe(
       `The AI provider is temporarily unavailable (HTTP 503). ${HIGH_DEMAND} Please try again in a moment.`
+    );
+  });
+
+  test('formats 429 rate-limit errors with model-switch guidance', () => {
+    const err = apiError(429, 'Resource exhausted for gemini-3-pro.');
+    expect(isRateLimitAiError(err)).toBe(true);
+    expect(formatAiErrorMessage(err)).toBe(
+      'AI rate limit reached (HTTP 429). Resource exhausted for gemini-3-pro. Wait a moment and retry, or switch to another model.'
     );
   });
 

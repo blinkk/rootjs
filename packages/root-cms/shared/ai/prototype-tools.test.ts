@@ -18,6 +18,8 @@ import {
   DEFAULT_FRAME_START_X,
   DEFAULT_FRAME_START_Y,
   FRAME_AUTO_LAYOUT_GAP,
+  prettyPrototypeToolDoneLabel,
+  prettyPrototypeToolLabel,
   PROTOTYPE_AI_SKILLS,
   type PrototypeToolBackend,
 } from './prototype-tools.js';
@@ -692,5 +694,120 @@ describe('createPrototypeAiTools', () => {
       ctx
     );
     expect(overviewAfterClear.thumbnail).toBe('');
+  });
+
+  test('reads targeted block HTML via frame_get and patches copy via frame_edit replacements', async () => {
+    const frame = makeFrame({
+      id: 'earth-a',
+      title: 'Earth A',
+      blocks: buildBlockMap([
+        {
+          key: 'header_1',
+          component: 'GlobalHeader',
+          label: 'Header',
+          html: '<header>Earth</header>',
+        },
+        {
+          key: 'hero_1',
+          component: 'TemplateHero',
+          label: 'Hero module',
+          html: '<section><h1>Explore the planet</h1><p>Very long verbose hero paragraph copy.</p></section>',
+        },
+      ]),
+    });
+    const {backend} = makeTestBackend({
+      frames: [frame],
+      selectedFrameId: 'earth-a',
+    });
+    const tools = createPrototypeAiTools(backend);
+    const ctx = {toolCallId: 'tc_get_patch', messages: []};
+
+    const getRes = await (tools.frame_get as any).execute(
+      {blockKeys: ['hero_1']},
+      ctx
+    );
+    expect(getRes.found).toBe(true);
+    expect(getRes.frame.blocks).toEqual([
+      {
+        key: 'hero_1',
+        component: 'TemplateHero',
+        label: 'Hero module',
+        proposed: false,
+        html: '<section><h1>Explore the planet</h1><p>Very long verbose hero paragraph copy.</p></section>',
+      },
+    ]);
+
+    const missingPatch = await (tools.frame_edit as any).execute(
+      {
+        frameId: 'earth-a',
+        operations: [
+          {
+            op: 'update',
+            blockKey: 'hero_1',
+            replacements: [{oldHtml: '<p>Does not exist</p>', newHtml: ''}],
+          },
+        ],
+      },
+      ctx
+    );
+    expect(missingPatch.updated).toBe(false);
+    expect(missingPatch.error).toContain('Substring not found');
+
+    const editRes = await (tools.frame_edit as any).execute(
+      {
+        frameId: 'earth-a',
+        operations: [
+          {
+            op: 'update',
+            blockKey: 'hero_1',
+            replacements: [
+              {
+                oldHtml: '<p>Very long verbose hero paragraph copy.</p>',
+                newHtml: '<p>Short copy.</p>',
+              },
+            ],
+          },
+        ],
+      },
+      ctx
+    );
+    expect(editRes.updated).toBe(true);
+
+    const afterGet = await (tools.frame_get as any).execute(
+      {frameId: 'earth-a', blockKeys: ['hero_1']},
+      ctx
+    );
+    expect(afterGet.frame.blocks[0].html).toBe(
+      '<section><h1>Explore the planet</h1><p>Short copy.</p></section>'
+    );
+
+    // Live status labels resolve blockKey labels, markup KB progress, and past-tense breadcrumbs.
+    expect(
+      prettyPrototypeToolLabel(
+        'frame_edit',
+        {
+          frameId: 'earth-a',
+          operations: [
+            {
+              op: 'update',
+              blockKey: 'hero_1',
+              html: `<section>${'x'.repeat(1200)}</section>`,
+            },
+          ],
+        },
+        {state: 'input-streaming', frames: [frame]}
+      )
+    ).toBe('Editing Hero module (1.2 KB)…');
+    expect(
+      prettyPrototypeToolDoneLabel(
+        'frame_edit',
+        {
+          frameId: 'earth-a',
+          operations: [{op: 'update', blockKey: 'hero_1'}],
+        },
+        editRes,
+        {frames: [frame]}
+      )
+    ).toBe('Updated Hero module');
   });
 });

@@ -27,16 +27,23 @@ interface ApiEnvelope<T> {
   message?: string;
 }
 
+/** Maximum body byte length eligible for `fetch(..., {keepalive: true})`. */
+const MAX_KEEPALIVE_BYTES = 60_000;
+
 async function postJson<T>(
   endpoint: string,
   body: Record<string, unknown> = {},
-  init?: {keepalive?: boolean}
+  init?: {keepalive?: boolean; signal?: AbortSignal}
 ): Promise<T> {
+  const serialized = JSON.stringify(body);
   const res = await window.fetch(endpoint, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(body),
-    ...(init?.keepalive ? {keepalive: true} : {}),
+    body: serialized,
+    ...(init?.keepalive && serialized.length <= MAX_KEEPALIVE_BYTES
+      ? {keepalive: true}
+      : {}),
+    ...(init?.signal ? {signal: init.signal} : {}),
   });
   let payload: ApiEnvelope<T> | null = null;
   try {
@@ -235,13 +242,20 @@ export async function apiDeletePrototypeComment(input: {
 }
 
 /** Prepares a browser-streamed AI turn for the prototype board assistant. */
-export async function apiPreparePrototypeAiTurn(input: {
-  boardId: string;
-  modelId?: string;
-  selectedFrameId?: string | null;
-  selectedBlockKey?: string | null;
-}): Promise<ClientTurnConfig> {
-  return postJson<ClientTurnConfig>('/cms/api/prototypes.ai.prepare', input);
+export async function apiPreparePrototypeAiTurn(
+  input: {
+    boardId: string;
+    modelId?: string;
+    selectedFrameId?: string | null;
+    selectedBlockKey?: string | null;
+  },
+  options?: {signal?: AbortSignal}
+): Promise<ClientTurnConfig> {
+  return postJson<ClientTurnConfig>(
+    '/cms/api/prototypes.ai.prepare',
+    input,
+    options
+  );
 }
 
 /** Loads the signed-in user's persisted Root AI chat session for `boardId`. */
