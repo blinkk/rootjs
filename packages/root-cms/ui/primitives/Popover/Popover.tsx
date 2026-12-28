@@ -1,4 +1,4 @@
-import type {ComponentChildren, JSX, VNode} from 'preact';
+import type {ComponentChildren, HTMLAttributes, VNode} from 'preact';
 import {useId} from 'preact/hooks';
 import {useMergedRef} from '../../hooks/useMergedRef.js';
 import {cn} from '../../utils/classes.js';
@@ -10,7 +10,7 @@ import {useDismiss} from '../floating/useDismiss.js';
 import {type Placement, useFloating} from '../floating/useFloating.js';
 
 export interface PopoverProps extends Omit<
-  JSX.HTMLAttributes<HTMLDivElement>,
+  HTMLAttributes<HTMLDivElement>,
   'label' | 'width'
 > {
   /**

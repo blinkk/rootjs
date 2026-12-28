@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Root.js is a developer-focused CMS that writes directly to Firestore.",
-  "packageManager": "pnpm@12.6.0+sha512.3ef68f951cb111ac204b4a5a16f0b2ddf0da56a96e0413e81d855d9f0b55ef926714709028e1cd00c405c2c5fb7b9e8ec4dc46777c805d0373c2f2ff00fd20ec",
+  "packageManager": "pnpm@12.31.0+sha512.90cdfee8c65ef9820815252693b0ca14d16bb15283fb5729d82b37dc33c46f69a0dc2539c0cca8a7f737a5a1e20a351d630611ce0809504f824daa7e36f4b9d0",
   "main": "index.js",
   "scripts": {
     "dev": "pnpm run cms:dev",
@@ -36,10 +36,10 @@
   "homepage": "https://github.com/blinkk/rootjs#readme",
   "devDependencies": {
     "@blinkk/eslint-config-root": "workspace:*",
-    "@types/node": "24.13.6",
-    "eslint": "10.16.0",
-    "prettier": "3.9.9",
-    "turbo": "2.11.3",
-    "typescript": "7.0.2"
+    "@types/node": "24.19.5",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3",
+    "turbo": "2.11.17",
+    "typescript": "7.1.2"
   }
 }

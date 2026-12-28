@@ -11,7 +11,7 @@ import {
   IconTrash,
   IconX,
 } from '@tabler/icons-preact';
-import type {ComponentChildren, JSX} from 'preact';
+import type {ButtonHTMLAttributes, ComponentChildren} from 'preact';
 import {forwardRef} from 'preact/compat';
 import {useEffect, useState} from 'preact/hooks';
 import {Button} from '../../../../primitives/Button/Button.js';
@@ -474,7 +474,7 @@ function BarSeparator(props: {className?: string}) {
   );
 }
 
-type BarButtonProps = JSX.HTMLAttributes<HTMLButtonElement> & {
+type BarButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   /** Squares the button for an icon. */
   iconOnly?: boolean;
   /** Shows the button as pressed, e.g. while its popover is open. */

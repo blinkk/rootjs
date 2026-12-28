@@ -10,7 +10,14 @@ import {
   IconLink,
   IconX,
 } from '@tabler/icons-preact';
-import {useCallback, useEffect, useMemo, useRef, useState} from 'preact/hooks';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'preact/hooks';
 import {useLocation, useRoute} from 'preact-iso';
 import type {
   CanvasCamera,
@@ -615,7 +622,7 @@ function PrototypeBoardWorkspace(props: {boardId: string}) {
     activePanel,
   ]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const flushTabState = () => {
       if (latestTabStateRef.current) {
         writePrototypeTabState(boardId, latestTabStateRef.current);

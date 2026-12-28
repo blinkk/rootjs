@@ -1,4 +1,8 @@
-import type {ComponentChildren, JSX} from 'preact';
+import type {
+  ComponentChildren,
+  NavHTMLAttributes,
+  TargetedMouseEvent,
+} from 'preact';
 import {cn} from '../../utils/classes.js';
 
 export interface BreadcrumbItem {
@@ -11,7 +15,7 @@ export interface BreadcrumbItem {
    * in place (e.g. folders in an asset browser). Ignored when `href` is set
    * and on the last item.
    */
-  onClick?: (e: JSX.TargetedMouseEvent<HTMLButtonElement>) => void;
+  onClick?: (e: TargetedMouseEvent<HTMLButtonElement>) => void;
 }
 
 /** Link (and button) crumbs: underlined, so they read as links. */
@@ -19,7 +23,7 @@ const LINK_CLASSES =
   'Breadcrumbs__link truncate font-medium text-fg underline underline-offset-4 hover:text-strong focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus';
 
 export interface BreadcrumbsProps extends Omit<
-  JSX.HTMLAttributes<HTMLElement>,
+  NavHTMLAttributes<HTMLElement>,
   'separator'
 > {
   /** The trail, from the top-level page to the current one. */

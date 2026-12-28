@@ -1,4 +1,4 @@
-import type {JSX} from 'preact';
+import type {TextareaHTMLAttributes} from 'preact';
 import {forwardRef} from 'preact/compat';
 import {useCallback, useLayoutEffect, useRef} from 'preact/hooks';
 import {useMergedRef} from '../../hooks/useMergedRef.js';
@@ -41,7 +41,7 @@ interface TextareaOwnProps extends FieldLabelProps {
 }
 
 export type TextareaProps = TextareaOwnProps &
-  Omit<JSX.TextareaHTMLAttributes<HTMLTextAreaElement>, keyof TextareaOwnProps>;
+  Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, keyof TextareaOwnProps>;
 
 /**
  * A multi-line text input, with an optional label, help text and error, that

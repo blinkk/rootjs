@@ -1,7 +1,7 @@
 declare module 'preact' {
   namespace JSX {
     interface IntrinsicElements {
-      'root-counter': preact.JSX.HTMLAttributes;
+      'root-counter': preact.HTMLAttributes;
     }
   }
 }

@@ -1,5 +1,12 @@
 import {IconSelector, IconX} from '@tabler/icons-preact';
-import type {ComponentChildren, JSX, Ref, VNode} from 'preact';
+import type {
+  ComponentChildren,
+  HTMLAttributes,
+  Ref,
+  TargetedFocusEvent,
+  TargetedKeyboardEvent,
+  VNode,
+} from 'preact';
 import {forwardRef} from 'preact/compat';
 import {useLayoutEffect, useMemo, useRef, useState} from 'preact/hooks';
 import {useMergedRef} from '../../hooks/useMergedRef.js';
@@ -108,7 +115,7 @@ interface MultiSelectOwnProps<
 }
 
 type NativeInputProps = Omit<
-  JSX.HTMLAttributes<HTMLInputElement>,
+  HTMLAttributes<HTMLInputElement>,
   | 'value'
   | 'defaultValue'
   | 'onChange'
@@ -278,7 +285,7 @@ export const MultiSelect = forwardRef<HTMLInputElement, MultiSelectProps>(
       setValue(value.filter((current) => current !== v));
     }
 
-    function onInputKeyDown(e: JSX.TargetedKeyboardEvent<HTMLInputElement>) {
+    function onInputKeyDown(e: TargetedKeyboardEvent<HTMLInputElement>) {
       (onKeyDown as ((e: KeyboardEvent) => void) | undefined)?.(e);
       if (disabled || e.defaultPrevented) {
         return;
@@ -312,7 +319,7 @@ export const MultiSelect = forwardRef<HTMLInputElement, MultiSelectProps>(
       }
     }
 
-    function onInputBlur(e: JSX.TargetedFocusEvent<HTMLInputElement>) {
+    function onInputBlur(e: TargetedFocusEvent<HTMLInputElement>) {
       (onBlur as ((e: FocusEvent) => void) | undefined)?.(e);
       const next = e.relatedTarget as Node | null;
       if (!next || !combobox.floating?.contains(next)) {

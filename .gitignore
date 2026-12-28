@@ -8,6 +8,7 @@ out/
 .env
 .turbo/
 *.code-workspace
+.vitest/
 .vitest-attachments/
 .claude/*
 !.claude/skills/

@@ -31,7 +31,7 @@ export type ImageProps = {
   format?: ImageFormat;
   loading?: 'lazy' | 'eager';
   /** Props to append to the <img> element. */
-  imgProps?: preact.JSX.HTMLAttributes<HTMLImageElement>;
+  imgProps?: preact.HTMLAttributes<HTMLImageElement>;
 };
 
 interface ImageMediaQuery {

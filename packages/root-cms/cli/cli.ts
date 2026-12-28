@@ -372,7 +372,9 @@ class CliRunner {
         'filter by status: "active", "archived", or "all" (default: "active")'
       )
       .option('--json', 'output machine-readable JSON')
-      .action(prototypesList);
+      .action(async (options) => {
+        await prototypesList(options);
+      });
     program
       .command('prototypes.get <boardId> [outputDir]')
       .description(
@@ -383,7 +385,9 @@ class CliRunner {
           '  $ root-cms prototypes.get pricing-refresh --json'
       )
       .option('--json', 'output machine-readable JSON')
-      .action(prototypesGet);
+      .action(async (boardIdArg, outputDirArg, options) => {
+        await prototypesGet(boardIdArg, outputDirArg, options);
+      });
     program
       .command('prototypes.create [boardId]')
       .description(
@@ -403,7 +407,9 @@ class CliRunner {
       .option('--upsert', 'update metadata if boardId already exists')
       .option('--modified-by <email>', 'email attributed as the author')
       .option('--json', 'output machine-readable JSON')
-      .action(prototypesCreate);
+      .action(async (boardIdArg, options) => {
+        await prototypesCreate(boardIdArg, options);
+      });
     program
       .command('prototypes.update <boardId>')
       .description(
@@ -438,7 +444,9 @@ class CliRunner {
       )
       .option('--modified-by <email>', 'email attributed as the author')
       .option('--json', 'output machine-readable JSON')
-      .action(prototypesUpdate);
+      .action(async (boardIdArg, options) => {
+        await prototypesUpdate(boardIdArg, options);
+      });
     program
       .command('prototypes.delete <boardId>')
       .description(
@@ -486,7 +494,9 @@ class CliRunner {
       )
       .option('--modified-by <email>', 'email attributed as the author')
       .option('--json', 'output machine-readable JSON')
-      .action(prototypesFrameSet);
+      .action(async (boardIdArg, frameIdArg, filepathArg, options) => {
+        await prototypesFrameSet(boardIdArg, frameIdArg, filepathArg, options);
+      });
     program
       .command('prototypes.frame.delete <boardId> <frameId>')
       .description(
@@ -512,7 +522,9 @@ class CliRunner {
       .option('--resolve <threadId>', 'mark a comment thread as resolved')
       .option('--modified-by <email>', 'email attributed as the author')
       .option('--json', 'output machine-readable JSON')
-      .action(prototypesComments);
+      .action(async (boardIdArg, options) => {
+        await prototypesComments(boardIdArg, options);
+      });
     program
       .command('skill.install [dir]')
       .description(

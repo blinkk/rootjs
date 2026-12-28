@@ -37,7 +37,7 @@ export type FontWeight =
 export type TextSize =
   'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'p-large' | 'p' | 'small';
 
-export type TextProps = Omit<preact.JSX.HTMLAttributes, 'size'> & {
+export type TextProps = Omit<preact.HTMLAttributes, 'size'> & {
   /** HTML tagName to use. */
   as?: preact.JSX.ElementType;
   /** Text size as configured in `tokens.$text-sizes`. */

@@ -1,4 +1,4 @@
-import type {JSX} from 'preact';
+import type {InputHTMLAttributes} from 'preact';
 import {forwardRef} from 'preact/compat';
 import {type ClassNames, cn} from '../../utils/classes.js';
 import {
@@ -48,7 +48,7 @@ interface SwitchOwnProps extends FieldLabelProps {
 }
 
 export type SwitchProps = SwitchOwnProps &
-  Omit<JSX.InputHTMLAttributes<HTMLInputElement>, keyof SwitchOwnProps>;
+  Omit<InputHTMLAttributes<HTMLInputElement>, keyof SwitchOwnProps>;
 
 /**
  * An on/off switch, for settings that apply immediately. Replaces Mantine's

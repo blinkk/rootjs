@@ -1,8 +1,8 @@
-import {ComponentChildren, FunctionalComponent} from 'preact';
+import {ComponentChildren, ComponentProps, FunctionalComponent} from 'preact';
 import {useContext} from 'preact/hooks';
 import {HTML_CONTEXT} from './Html.js';
 
-export type HeadProps = preact.JSX.HTMLAttributes<HTMLHeadElement> & {
+export type HeadProps = ComponentProps<'head'> & {
   children?: ComponentChildren;
 };
 

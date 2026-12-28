@@ -1,7 +1,7 @@
 import './NumberInput.css';
 
 import {IconChevronDown, IconChevronUp} from '@tabler/icons-preact';
-import type {JSX} from 'preact';
+import type {InputHTMLAttributes, JSX} from 'preact';
 import {forwardRef} from 'preact/compat';
 import {useEffect, useRef, useState} from 'preact/hooks';
 import {useMergedRef} from '../../hooks/useMergedRef.js';
@@ -19,7 +19,7 @@ interface NumberInputOwnProps extends Omit<InputChromeProps, 'rightSection'> {
 
 export type NumberInputProps = NumberInputOwnProps &
   Omit<
-    JSX.InputHTMLAttributes<HTMLInputElement>,
+    InputHTMLAttributes<HTMLInputElement>,
     keyof NumberInputOwnProps | keyof InputChromeProps | 'type' | 'defaultValue'
   >;
 

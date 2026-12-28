@@ -4,7 +4,7 @@ import {
   IconTrash,
   IconUpload,
 } from '@tabler/icons-preact';
-import type {JSX} from 'preact';
+import type {TargetedEvent} from 'preact';
 import {useEffect, useRef, useState} from 'preact/hooks';
 import {
   testFileMatchesAccept,
@@ -101,7 +101,7 @@ export function PrototypeThumbnailDialog(props: PrototypeThumbnailDialogProps) {
     }
   }
 
-  function handleFileChange(e: JSX.TargetedEvent<HTMLInputElement>) {
+  function handleFileChange(e: TargetedEvent<HTMLInputElement>) {
     const file = e.currentTarget.files?.[0];
     if (file) {
       void uploadImageFile(file);

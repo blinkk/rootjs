@@ -1,8 +1,8 @@
-import type {ComponentChildren, JSX} from 'preact';
+import type {ComponentChildren, HrHTMLAttributes, HTMLAttributes} from 'preact';
 import {cn} from '../../utils/classes.js';
 
 export interface DividerProps extends Omit<
-  JSX.HTMLAttributes<HTMLElement>,
+  HTMLAttributes<HTMLElement>,
   'label'
 > {
   /**
@@ -41,7 +41,7 @@ export function Divider(props: DividerProps) {
   if (orientation === 'vertical') {
     return (
       <div
-        {...(rest as JSX.HTMLAttributes<HTMLDivElement>)}
+        {...(rest as HTMLAttributes<HTMLDivElement>)}
         role="separator"
         aria-orientation="vertical"
         className={cn(
@@ -60,7 +60,7 @@ export function Divider(props: DividerProps) {
     // decoration.
     return (
       <div
-        {...(rest as JSX.HTMLAttributes<HTMLDivElement>)}
+        {...(rest as HTMLAttributes<HTMLDivElement>)}
         className={cn(
           'Divider',
           'Divider--orientation-horizontal',
@@ -90,7 +90,7 @@ export function Divider(props: DividerProps) {
 
   return (
     <hr
-      {...(rest as JSX.HTMLAttributes<HTMLHRElement>)}
+      {...(rest as HrHTMLAttributes<HTMLHRElement>)}
       className={cn(
         'Divider',
         'Divider--orientation-horizontal',

@@ -1,15 +1,5 @@
 import './TranslationsTable.css';
 
-import {ClientSideRowModelModule} from '@ag-grid-community/client-side-row-model';
-import {
-  ColDef,
-  GridOptions,
-  ICellRendererParams,
-  IHeaderParams,
-  ModuleRegistry,
-  ValueFormatterParams,
-} from '@ag-grid-community/core';
-import {AgGridReact} from '@ag-grid-community/react';
 import {
   IconCheck,
   IconDots,
@@ -19,13 +9,24 @@ import {
   IconTagPlus,
   IconWorld,
 } from '@tabler/icons-preact';
+import {
+  ClientSideRowModelModule,
+  ColDef,
+  GridOptions,
+  ICellRendererParams,
+  IHeaderParams,
+  ModuleRegistry,
+  RowAutoHeightModule,
+  themeAlpine,
+  ValueFormatterParams,
+} from 'ag-grid-community';
+import {AgGridReact} from 'ag-grid-react';
 import {useEffect, useMemo, useState} from 'preact/hooks';
 import {useMediaQuery} from '../../../../hooks/useMediaQuery.js';
 import {
   useArrayParam,
   useStringParam,
 } from '../../../../hooks/useQueryParam.js';
-import {useStylesheet} from '../../../../hooks/useStylesheet.js';
 import {Button} from '../../../../primitives/Button/Button.js';
 import {Dialog} from '../../../../primitives/Dialog/Dialog.js';
 import {IconButton} from '../../../../primitives/IconButton/IconButton.js';
@@ -50,7 +51,22 @@ import {
   type TranslationsMap,
 } from '../../l10n.js';
 
-ModuleRegistry.registerModules([ClientSideRowModelModule]);
+ModuleRegistry.registerModules([ClientSideRowModelModule, RowAutoHeightModule]);
+
+const translationsTableTheme = themeAlpine.withParams({
+  backgroundColor: 'var(--cms-color-surface)',
+  foregroundColor: 'var(--cms-color-text)',
+  cellTextColor: 'var(--cms-color-text)',
+  headerTextColor: 'var(--cms-color-text-strong)',
+  headerBackgroundColor: 'var(--cms-color-surface-subtle)',
+  oddRowBackgroundColor: 'var(--cms-color-surface-subtle)',
+  rowHoverColor: 'var(--cms-color-surface-hover)',
+  selectedRowBackgroundColor: 'var(--cms-color-surface-active)',
+  rangeSelectionBorderColor: 'var(--cms-color-focus)',
+  borderColor: 'var(--cms-color-border)',
+  rowBorder: {color: 'var(--cms-color-border)'},
+  headerColumnBorder: {color: 'var(--cms-color-border)'},
+});
 
 interface TableRowData {
   hash: string;
@@ -59,19 +75,8 @@ interface TableRowData {
   [locale: string]: string | string[];
 }
 
-/** The ag-grid stylesheet; see `styles/aggrid.css`. */
-const AG_GRID_CSS_URL = '/cms/static/aggrid.css';
-
-/** Renders the translations table once ag-grid's stylesheet has loaded. */
+/** Renders the translations table. */
 export function TranslationsTable() {
-  const stylesLoaded = useStylesheet(AG_GRID_CSS_URL);
-  if (!stylesLoaded) {
-    return (
-      <div className="TranslationsTable__loading flex justify-center p-10">
-        <Spinner />
-      </div>
-    );
-  }
   return <TranslationsGrid />;
 }
 
@@ -471,6 +476,7 @@ function TranslationsGrid() {
   }, [visibleLocales, showHashes, selectedTags, isDesktop]);
 
   const gridOptions: GridOptions = {
+    theme: translationsTableTheme,
     headerHeight: 40,
     animateRows: true,
     enableCellTextSelection: true,
@@ -564,7 +570,7 @@ function TranslationsGrid() {
           <Spinner size="lg" />
         </div>
       ) : (
-        <div className="TranslationsTable__grid TranslationsTable__viewport ag-theme-alpine w-full">
+        <div className="TranslationsTable__grid TranslationsTable__viewport w-full">
           <AgGridReact
             rowData={rowData}
             columnDefs={columnDefs}

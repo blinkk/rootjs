@@ -60,9 +60,9 @@ export function UserAvatar(props: UserAvatarProps) {
       src={photoURL || undefined}
       alt={displayName || email}
       style={{
-        width: size,
-        height: size,
-        fontSize: Math.max(10, Math.round(size * 0.4)),
+        width: `${size}px`,
+        height: `${size}px`,
+        fontSize: `${Math.max(10, Math.round(size * 0.4))}px`,
         backgroundColor: getAvatarColor(email || displayName || '?'),
       }}
     >
@@ -182,9 +182,9 @@ export function UserAvatarGroup(props: UserAvatarGroupProps) {
           )}
           alt={`${overflow} more`}
           style={{
-            width: size,
-            height: size,
-            fontSize: Math.max(10, Math.round(size * 0.4)),
+            width: `${size}px`,
+            height: `${size}px`,
+            fontSize: `${Math.max(10, Math.round(size * 0.4))}px`,
           }}
         >
           +{overflow}

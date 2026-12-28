@@ -228,12 +228,12 @@ class CliRunner {
       .option('--only <ids>', 'comma-separated list of task ids to run')
       .option('--force', 'bypass local throttle and version caches')
       .option('--json', 'output results as JSON')
-      .action((rootProjectDir, _options, cmd) =>
-        startup(rootProjectDir, {
+      .action(async (rootProjectDir, _options, cmd) => {
+        await startup(rootProjectDir, {
           ...cmd.optsWithGlobals(),
           version: this.version,
-        })
-      );
+        });
+      });
     registerSecretsCommands(program);
     await program.parseAsync(argv);
   }

@@ -6,7 +6,7 @@ import styles from './Button.module.scss';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'outline';
 
-export type ButtonProps = preact.JSX.HTMLAttributes<any> & {
+export type ButtonProps = preact.HTMLAttributes<any> & {
   className?: string;
   variant?: ButtonVariant;
   label?: string;

@@ -228,7 +228,10 @@ vi.mock('../../../users/useProjectRoles.js', () => ({
 }));
 
 // Mock permissions
-vi.mock('../../../users/permissions.js', () => ({
+vi.mock('../../../users/permissions.js', async (importOriginal) => ({
+  ...((await importOriginal()) as any),
+  getRole: vi.fn(() => 'ADMIN'),
+  testCanEdit: vi.fn(() => true),
   testCanPublish: vi.fn(() => true),
   testIsAdmin: vi.fn(() => true),
 }));
@@ -269,11 +272,12 @@ function renderModal(docId: string, size: {width: number; height: number}) {
   render(
     <ModalsProvider>
       <div
+        id="publish-doc-modal-wrapper"
         data-testid="wrapper"
         style={{
-          width: size.width,
-          minHeight: size.height,
-          padding: 20,
+          width: `${size.width}px`,
+          minHeight: `${size.height}px`,
+          padding: '20px',
           background: 'var(--cms-color-surface)',
         }}
       >

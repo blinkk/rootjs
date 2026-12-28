@@ -2,7 +2,7 @@ import {ComponentChildren} from 'preact';
 import {joinClassNames} from '@/utils/classes.js';
 import styles from './Container.module.scss';
 
-export type ContainerProps = preact.JSX.HTMLAttributes & {
+export type ContainerProps = preact.HTMLAttributes & {
   /** HTML tagName to use. */
   as?: preact.JSX.ElementType;
   className?: string;

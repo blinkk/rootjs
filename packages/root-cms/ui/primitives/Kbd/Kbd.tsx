@@ -1,7 +1,7 @@
-import type {ComponentChildren, JSX} from 'preact';
+import type {ComponentChildren, HTMLAttributes} from 'preact';
 import {cn} from '../../utils/classes.js';
 
-export interface KbdProps extends JSX.HTMLAttributes<HTMLElement> {
+export interface KbdProps extends HTMLAttributes<HTMLElement> {
   /** The key or shortcut, e.g. "Esc" or "⌘ K". */
   children: ComponentChildren;
   className?: string;

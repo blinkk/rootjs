@@ -148,7 +148,7 @@ export function VeggieShape(props: {kind: VeggieKind}) {
 export function Veggie(props: {
   kind: VeggieKind;
   size?: number;
-  style?: preact.JSX.CSSProperties;
+  style?: preact.CSSProperties;
 }) {
   const size = props.size || 64;
   return (
@@ -180,7 +180,7 @@ export const VEGGIE_TINTS: Record<VeggieKind, string> = {
  */
 export function GardenScene(props: {
   className?: string;
-  style?: preact.JSX.CSSProperties;
+  style?: preact.CSSProperties;
 }) {
   const rows = [
     {y: 176, kind: 'carrot' as VeggieKind, scale: 0.34, count: 9},

@@ -1,5 +1,5 @@
 import {IconAlertTriangle} from '@tabler/icons-preact';
-import {ComponentChildren, FunctionComponent, JSX, Ref} from 'preact';
+import {ComponentChildren, CSSProperties, FunctionComponent, Ref} from 'preact';
 import {forwardRef} from 'preact/compat';
 import {useState} from 'preact/hooks';
 import {Badge, type BadgeGradient} from '../../../../primitives/Badge/Badge.js';
@@ -56,7 +56,7 @@ export interface StatusBadgeProps {
   /** Icon before the label. */
   leftSection?: ComponentChildren;
   className?: string;
-  style?: JSX.CSSProperties;
+  style?: CSSProperties;
   /** Ignored: the badge renders a link when `href` is set. */
   component?: unknown;
   href?: string;

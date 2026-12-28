@@ -1,5 +1,5 @@
 import {IconUser} from '@tabler/icons-preact';
-import type {ComponentChildren, JSX} from 'preact';
+import type {ComponentChildren, HTMLAttributes} from 'preact';
 import {forwardRef} from 'preact/compat';
 import {useEffect, useState} from 'preact/hooks';
 import {cn} from '../../utils/classes.js';
@@ -23,7 +23,7 @@ const ICON_SIZE_CLASSES: Record<AvatarSize, string> = {
 };
 
 export interface AvatarProps extends Omit<
-  JSX.HTMLAttributes<HTMLSpanElement>,
+  HTMLAttributes<HTMLSpanElement>,
   'size' | 'children'
 > {
   /** Image URL. When it's missing or fails to load, the fallback shows. */

@@ -1,6 +1,11 @@
 import './SegmentedControl.css';
 
-import type {ComponentChildren, FunctionComponent, JSX, Ref} from 'preact';
+import type {
+  ComponentChildren,
+  FunctionComponent,
+  HTMLAttributes,
+  Ref,
+} from 'preact';
 import {forwardRef} from 'preact/compat';
 import {useLayoutEffect, useRef, useState} from 'preact/hooks';
 import {useMergedRef} from '../../hooks/useMergedRef.js';
@@ -55,7 +60,7 @@ interface SegmentedControlOwnProps<T extends string> extends Omit<
 export type SegmentedControlProps<T extends string = string> =
   SegmentedControlOwnProps<T> &
     Omit<
-      JSX.HTMLAttributes<HTMLDivElement>,
+      HTMLAttributes<HTMLDivElement>,
       keyof SegmentedControlOwnProps<T> | 'onChange'
     >;
 

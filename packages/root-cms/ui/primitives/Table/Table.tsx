@@ -1,4 +1,9 @@
-import type {ComponentChildren, JSX} from 'preact';
+import type {
+  ComponentChildren,
+  HTMLAttributes,
+  TdHTMLAttributes,
+  ThHTMLAttributes,
+} from 'preact';
 import {createContext} from 'preact';
 import {useContext, useMemo} from 'preact/hooks';
 import {type ClassNames, cn, joinClassNames} from '../../utils/classes.js';
@@ -27,7 +32,7 @@ const TableContext = createContext<TableOptions>({
 /** Whether rows are in the `<thead>` or `<tbody>`. */
 const SectionContext = createContext<'head' | 'body'>('body');
 
-export interface TableProps extends JSX.HTMLAttributes<HTMLTableElement> {
+export interface TableProps extends HTMLAttributes<HTMLTableElement> {
   /** Tighter cell padding, for long lists of data. */
   dense?: boolean;
   /** Shades every other body row. */
@@ -147,7 +152,7 @@ export function Table(props: TableProps) {
   );
 }
 
-type SectionProps = JSX.HTMLAttributes<HTMLTableSectionElement> & {
+type SectionProps = HTMLAttributes<HTMLTableSectionElement> & {
   className?: string;
   children?: ComponentChildren;
 };
@@ -172,7 +177,7 @@ export function TableBody(props: SectionProps) {
   );
 }
 
-export interface TableRowProps extends JSX.HTMLAttributes<HTMLTableRowElement> {
+export interface TableRowProps extends HTMLAttributes<HTMLTableRowElement> {
   className?: string;
   children?: ComponentChildren;
 }
@@ -199,7 +204,7 @@ export function TableRow(props: TableRowProps) {
   );
 }
 
-export interface TableHeaderCellProps extends JSX.ThHTMLAttributes<HTMLTableCellElement> {
+export interface TableHeaderCellProps extends ThHTMLAttributes<HTMLTableCellElement> {
   className?: string;
   children?: ComponentChildren;
 }
@@ -223,7 +228,7 @@ export function TableHeaderCell(props: TableHeaderCellProps) {
   );
 }
 
-export interface TableCellProps extends JSX.TdHTMLAttributes<HTMLTableCellElement> {
+export interface TableCellProps extends TdHTMLAttributes<HTMLTableCellElement> {
   className?: string;
   children?: ComponentChildren;
 }

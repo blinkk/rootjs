@@ -3,7 +3,7 @@ import {hydrate} from 'preact';
 declare module 'preact' {
   namespace JSX {
     interface IntrinsicElements {
-      'root-island': preact.JSX.HTMLAttributes & {
+      'root-island': preact.HTMLAttributes & {
         component: string;
         props?: string;
       };

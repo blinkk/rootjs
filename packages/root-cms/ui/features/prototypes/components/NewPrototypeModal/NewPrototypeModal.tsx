@@ -4,7 +4,7 @@ import {
   IconRobot,
   IconX,
 } from '@tabler/icons-preact';
-import type {JSX} from 'preact';
+import type {TargetedEvent} from 'preact';
 import {useEffect, useId, useMemo, useRef, useState} from 'preact/hooks';
 import {useLocation} from 'preact-iso';
 import type {PrototypeBoardBundle} from '../../../../../shared/prototypes.js';
@@ -266,7 +266,7 @@ export function NewPrototypeModal(props: NewPrototypeModalProps) {
     }
   }
 
-  function handleFileChange(e: JSX.TargetedEvent<HTMLInputElement>) {
+  function handleFileChange(e: TargetedEvent<HTMLInputElement>) {
     const files = Array.from(e.currentTarget.files || []);
     void uploadFiles(files);
   }
@@ -306,7 +306,7 @@ export function NewPrototypeModal(props: NewPrototypeModalProps) {
     });
   }
 
-  async function handleSubmit(e: JSX.TargetedEvent<HTMLFormElement>) {
+  async function handleSubmit(e: TargetedEvent<HTMLFormElement>) {
     e.preventDefault();
     if (submitting || uploading) {
       return;

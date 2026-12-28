@@ -78,7 +78,7 @@ function renderModal(overrides?: Partial<PortTranslationsModalProps>) {
       <div
         data-testid="wrapper"
         className="bg-surface p-5"
-        style={{width: 960}}
+        style={{width: '960px'}}
       >
         <PortTranslationsModal {...props} />
       </div>
